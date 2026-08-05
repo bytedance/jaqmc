@@ -1,7 +1,7 @@
 # Copyright (c) 2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
-# ruff: noqa: DOC201,DOC501
+# ruff: file-ignore[docstring-missing-returns, docstring-missing-exception]
 
 r"""Host-side discovery of clamped-nuclei spatial symmetry operations.
 

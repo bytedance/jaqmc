@@ -78,22 +78,22 @@ class LapTuple[JacobianT: jnp.ndarray | SparseJacobian](NamedTuple):
 
     @property
     def shape(self):
-        """Return the shape of the underlying array."""
+        """Shape of the underlying array."""
         return self.x.shape
 
     @property
     def ndim(self):
-        """Return the number of dimensions of the underlying array."""
+        """Number of dimensions of the underlying array."""
         return self.x.ndim
 
     @property
     def size(self):
-        """Return the total number of elements of the underlying array."""
+        """Total number of elements of the underlying array."""
         return self.x.size
 
     @property
     def dtype(self):
-        """Return the dtype of the underlying array."""
+        """Data type of the underlying array."""
         return self.x.dtype
 
     def astype(self, dtype):
@@ -113,7 +113,7 @@ class LapTuple[JacobianT: jnp.ndarray | SparseJacobian](NamedTuple):
 
     @property
     def dense_jacobian(self) -> jnp.ndarray:
-        """Return the Jacobian materialized as a dense ``(n, *x.shape)`` array."""
+        """Jacobian materialized as a dense ``(n, *x.shape)`` array."""
         if not isinstance(self.jacobian, jnp.ndarray):
             return self.jacobian.to_dense()
         jacobian = cast(jnp.ndarray, self.jacobian)
@@ -142,17 +142,17 @@ class LapArgs[JacobianT: jnp.ndarray | SparseJacobian](NamedTuple):
 
     @property
     def x(self) -> Arrays:
-        """Return the primal values from all contained LapTuples."""
+        """Primal values from all contained LapTuples."""
         return tuple(a.x for a in self.arrays)
 
     @property
     def jacobian(self) -> tuple[JacobianT, ...]:
-        """Return the Jacobian payloads from all contained LapTuples."""
+        """Jacobian payloads from all contained LapTuples."""
         return tuple(a.jacobian for a in self.arrays)
 
     @property
     def laplacian(self) -> Arrays:
-        """Return the Laplacians from all contained LapTuples."""
+        """Laplacians from all contained LapTuples."""
         return tuple(a.laplacian for a in self.arrays)
 
     def __len__(self) -> int:

@@ -41,8 +41,8 @@ Config fields go in YAML, and runtime dependencies are wired by the workflow:
 ```python
 @configurable_dataclass
 class HMCSampler:
-    n_leapfrog: int = 10              # config field
-    step_size: float = 0.1            # config field
+    n_leapfrog: int = 10  # config field
+    step_size: float = 0.1  # config field
     sampling_proposal: Any = runtime_dep(default=gaussian_proposal)
 ```
 

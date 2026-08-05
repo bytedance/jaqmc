@@ -26,6 +26,7 @@ from contextlib import contextmanager
 from jaqmc.utils.config import configurable_dataclass
 from jaqmc.writer.base import Writer
 
+
 @configurable_dataclass
 class MyWriter(Writer):
     suffix: str = "my_log.txt"  # config field, tunable via YAML

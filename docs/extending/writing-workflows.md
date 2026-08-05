@@ -208,11 +208,13 @@ configuration files (`--yml`), dotlist overrides, and dry-run validation
 from jaqmc.app.hydrogen_atom import HydrogenAtomTrainWorkflow
 from jaqmc.utils.cli import make_cli
 
+
 @make_cli
 def main(configs, dotlist, dry_run):
     workflow = HydrogenAtomTrainWorkflow.from_config(configs, dotlist)
     workflow.initialize_runtime(dry_run=dry_run)
     return workflow(dry_run=dry_run)
+
 
 if __name__ == "__main__":
     main()
@@ -238,25 +240,31 @@ in a Click group as shown below:
 import click
 from jaqmc.utils.cli import make_cli
 
+
 @click.group()
 def cli():
     pass
+
 
 @cli.add_command
 @make_cli(name="train", help="Train the model.")
 def train(configs, dotlist, dry_run):
     from my_module import MyTrainWorkflow
+
     workflow = MyTrainWorkflow.from_config(configs, dotlist)
     workflow.initialize_runtime(dry_run=dry_run)
     return workflow(dry_run=dry_run)
+
 
 @cli.add_command
 @make_cli(name="evaluate", help="Evaluate a trained model.")
 def evaluate(configs, dotlist, dry_run):
     from my_module import MyEvalWorkflow
+
     workflow = MyEvalWorkflow.from_config(configs, dotlist)
     workflow.initialize_runtime(dry_run=dry_run)
     return workflow(dry_run=dry_run)
+
 
 if __name__ == "__main__":
     cli()

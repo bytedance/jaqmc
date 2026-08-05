@@ -103,7 +103,7 @@ class TrainingMixin:
         )
         return stats._replace(loss=physical_loss)
 
-    def _optimize_lit_frequency(  # noqa: C901
+    def _optimize_lit_frequency(  # ruff: ignore[complex-structure]
         self,
         update_step,
         initial_params,

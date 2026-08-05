@@ -189,7 +189,7 @@ class FisherInverseState(NamedTuple):
     acc_var: Array
 
 
-def scale_by_fisher_inverse(  # noqa: C901
+def scale_by_fisher_inverse(  # ruff: ignore[complex-structure]
     log_psi_fn: Callable,
     *,
     damping: optax.ScalarOrSchedule = 1e-3,

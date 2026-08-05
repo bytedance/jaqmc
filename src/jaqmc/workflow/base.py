@@ -119,7 +119,7 @@ class Workflow:
 
     @property
     def save_path(self) -> UPath:
-        """Return the canonical directory for checkpoints and logs.
+        """The canonical directory for checkpoints and logs.
 
         Returns:
             The absolute save directory.
@@ -134,7 +134,7 @@ class Workflow:
 
     @property
     def restore_path(self) -> UPath:
-        """Return the canonical restore location, defaulting to the save path.
+        """The canonical restore location, defaulting to the save path.
 
         Both paths are resolved because :meth:`_validate_paths` compares them,
         and a relative path would never compare equal to its absolute form.
@@ -148,7 +148,7 @@ class Workflow:
 
     @property
     def restore_dir(self) -> UPath:
-        """Return the directory containing restore artifacts."""
+        """The directory containing restore artifacts."""
         restore_path = self.restore_path
         return restore_path.parent if restore_path.is_file() else restore_path
 

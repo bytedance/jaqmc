@@ -74,10 +74,11 @@ class MyWF(Wavefunction[MyData, jnp.ndarray]):
         )
         return alpha * jnp.linalg.norm(data.electrons)
 
+
 wf = MyWF()
 params = wf.init_params(data, rngs)
-value = wf.evaluate(params, data)           # framework contract
-value2 = wf.apply(params, data)             # equivalent low-level Flax call
+value = wf.evaluate(params, data)  # framework contract
+value2 = wf.apply(params, data)  # equivalent low-level Flax call
 ```
 
 The explicit `float32` dtype on `alpha` keeps its dtype consistent with other
@@ -95,14 +96,15 @@ Production wavefunctions (FermiNet, LapNet, Psiformer) return more than a scalar
 ```python
 from jaqmc.wavefunction.output.logdet import RealLogDetOutput
 
+
 class MyWavefunction(Wavefunction[MoleculeData, RealLogDetOutput]):
     def __call__(self, data: MoleculeData) -> RealLogDetOutput:
         ...
         return RealLogDetOutput(
-            logpsi=log_amplitude,       # log|psi| (scalar)
-            sign_logpsi=sign,           # sign of psi (+1 or -1)
-            sign_logdets=signs,         # signs of individual determinants
-            abs_logdets=logdets,        # log|det| for each determinant
+            logpsi=log_amplitude,  # log|psi| (scalar)
+            sign_logpsi=sign,  # sign of psi (+1 or -1)
+            sign_logdets=signs,  # signs of individual determinants
+            abs_logdets=logdets,  # log|det| for each determinant
         )
 ```
 
@@ -142,6 +144,7 @@ from jaqmc.wavefunction.output.orbital import OrbitalProjection
 
 class MyBackbone(nn.Module):
     """Your custom interaction layers."""
+
     nspins: tuple[int, int]
     hidden_dim: int = 128
 
@@ -199,6 +202,7 @@ When `__call__` returns {class}`~jaqmc.wavefunction.output.logdet.RealLogDetOutp
 ```python
 def logpsi(self, params, data, *, precision=None):
     return self.evaluate(params, data, precision=precision)["logpsi"]
+
 
 def phase_logpsi(self, params, data, *, precision=None):
     out = self.evaluate(params, data, precision=precision)

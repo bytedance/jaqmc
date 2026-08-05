@@ -37,9 +37,7 @@ class DipoleEstimator(PerWalkerEstimator):
 
     reference_point: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
 
-    def evaluate_single_walker(
-        self, params, data, prev_walker_stats, state, rngs
-    ):
+    def evaluate_single_walker(self, params, data, prev_walker_stats, state, rngs):
         del params, prev_walker_stats, rngs
         ref = jnp.array(self.reference_point)
         dipole = -jnp.sum(data.electrons - ref, axis=0)
@@ -116,9 +114,7 @@ class DipoleEstimator(PerWalkerEstimator):
     atom_charges: Any = runtime_dep()
     atom_positions: Any = runtime_dep()
 
-    def evaluate_single_walker(
-        self, params, data, prev_walker_stats, state, rngs
-    ):
+    def evaluate_single_walker(self, params, data, prev_walker_stats, state, rngs):
         del params, prev_walker_stats, rngs
         ref = jnp.array(self.reference_point)
         elec = -jnp.sum(data.electrons - ref, axis=0)
@@ -332,7 +328,9 @@ class MoleculeWorkflowBase:
 class MoleculeEvalWorkflow(MoleculeWorkflowBase, EvaluationWorkflow):
     estimators: Annotated[
         MoleculeEstimators,
-        WithToggles(energy=True, spin=False, overlap=False, density=False, dipole=False),
+        WithToggles(
+            energy=True, spin=False, overlap=False, density=False, dipole=False
+        ),
         HideLoss(),
     ] = field(default_factory=MoleculeEstimators)
 ```
@@ -415,9 +413,7 @@ class ConfinementPenalty(PerWalkerEstimator):
 
     loss_weight: float = 0.0
 
-    def evaluate_single_walker(
-        self, params, data, prev_walker_stats, state, rngs
-    ):
+    def evaluate_single_walker(self, params, data, prev_walker_stats, state, rngs):
         del params, prev_walker_stats, rngs
         r2 = jnp.mean(jnp.sum(data.electrons**2, axis=-1))
         return {

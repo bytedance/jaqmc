@@ -32,7 +32,9 @@ with np.load(max(eval_dir.glob("evaluation_ckpt_*.npz"))) as ckpt:
 
 counts = digest["density"]  # shape (bins_theta,) or (bins_theta, bins_phi)
 n_steps = int(digest["density:n_steps"])
-radius = np.sqrt(3.0)  # set to your run's system.radius, or np.sqrt(flux / 2) (here flux=6)
+radius = np.sqrt(
+    3.0
+)  # set to your run's system.radius, or np.sqrt(flux / 2) (here flux=6)
 
 theta_edges = np.linspace(0.0, np.pi, counts.shape[0] + 1)
 theta_centers = 0.5 * (theta_edges[:-1] + theta_edges[1:])

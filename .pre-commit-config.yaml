@@ -6,19 +6,19 @@ repos:
       - id: end-of-file-fixer
       - id: trailing-whitespace
   - repo: https://github.com/abravalheri/validate-pyproject
-    rev: v0.25
+    rev: "v0.27"
     hooks:
       - id: validate-pyproject
         additional_dependencies:
-          - "validate-pyproject-schema-store[all]==2026.07.17"
+          - "validate-pyproject-schema-store[all]==2026.10.17"
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.7
+    rev: v0.17.6
     hooks:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.11.0
+    rev: "0.13.9"
     hooks:
       - id: uv-export
         args: ["--no-hashes", "--frozen", "--output-file=requirements.txt"]
@@ -41,7 +41,7 @@ repos:
         language: system
         # workaround for tools like VS Code which doesn't activate venv
         # wrapper excludes untracked files, which prek does not stash
-        entry: .venv/bin/python scripts/run_mypy.py
+        entry: uv run --locked --group dev python scripts/run_mypy.py
         types_or: [python, pyi]
         pass_filenames: false
-        exclude: "(docs|tests)/.*"
+        exclude: "docs/.*"

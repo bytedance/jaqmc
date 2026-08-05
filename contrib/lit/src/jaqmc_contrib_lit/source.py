@@ -382,7 +382,7 @@ class SourceStageMixin:
             raise RuntimeError(msg)
         return loss
 
-    def _make_response_ansatz(  # noqa: C901
+    def _make_response_ansatz(  # ruff: ignore[complex-structure]
         self,
         example,
         response_rng,
@@ -1001,7 +1001,7 @@ class SourceStageMixin:
             reverse_kl_weight=self.lit_config.solver.reverse_kl_weight,
         )
 
-    def _distill_response_from_source(  # noqa: C901
+    def _distill_response_from_source(  # ruff: ignore[complex-structure]
         self,
         response_apply,
         initial_params,

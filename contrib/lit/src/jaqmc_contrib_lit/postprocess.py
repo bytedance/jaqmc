@@ -95,7 +95,7 @@ class LITInversionPostprocessor:
         if not dry_run:
             self.run()
 
-    def _validate_config(self) -> None:  # noqa: C901
+    def _validate_config(self) -> None:  # ruff: ignore[complex-structure]
         config = self.inversion
         paths = config.input_paths
         if not paths or any(not isinstance(path, str) or not path for path in paths):

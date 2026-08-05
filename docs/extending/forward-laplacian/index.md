@@ -38,9 +38,9 @@ from jaqmc.laplacian import forward_laplacian
 
 
 result = forward_laplacian(lambda x: x**2)(jnp.array(2.0))
-result.x               # f(x)
+result.x  # f(x)
 result.dense_jacobian  # gradient of f(x)
-result.laplacian       # Laplacian of f(x)
+result.laplacian  # Laplacian of f(x)
 ```
 
 A structured result is returned, with

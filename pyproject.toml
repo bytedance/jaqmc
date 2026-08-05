@@ -74,8 +74,8 @@ Documentation = "https://jaqmc.readthedocs.io/latest"
 
 [dependency-groups]
 lint = [
-    "ruff>=0.14.7",
-    "mypy>=1.19.0",
+    "ruff>=0.17.6",
+    "mypy>=2.4.1",
 ]
 test = [
     "pytest>=9.0.1",
@@ -115,13 +115,14 @@ dev = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.11.0,<0.12.0"]
+requires = ["uv_build>=0.11.0,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = ["jaqmc", "jaqmc_legacy"]
 
 [tool.mypy]
+num_workers = 4
 exclude_gitignore = true
 ignore_missing_imports = true
 warn_redundant_casts = true
@@ -143,7 +144,7 @@ target-version = "py312"
 exclude = ["src/jaqmc_legacy", "legacy_examples"]
 
 [tool.ruff.lint]
-# CPY and DOC rules are currently in preview
+# DOC rules are currently in preview
 preview = true
 # Allow en-dash (U+2013)
 allowed-confusables = ["–"]
@@ -158,18 +159,22 @@ select = [
     "FURB", "UP",  # modernize code
     "SIM", "C90",  # simplify code
     "PLW", "PLE",  # pylint rules
-    "TID251",      # banned imports
+    "banned-api",  # banned imports
 ]
 ignore = [
-    "D1",          # Allow missing docstring
-    "PLW1641",     # False possitive for dataclass
-    "FURB140",     # Suggested to be ignored on Python 3.12
+    "D1",  # Allow missing docstring
+    # False possitive for dataclass
+    "eq-without-hash",
+    # Suggested to be ignored on Python 3.12
+    "reimplemented-starmap",
+    # More often noise than useful
+    "too-many-statements-in-try-clause",
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = [
     "DOC",
-    "E731",  # allow assigning lambda
+    "lambda-assignment",
 ]
 
 [tool.ruff.lint.pydocstyle]
