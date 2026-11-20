@@ -17,21 +17,22 @@ import jax.numpy as jnp
 import numpy as np
 from jax.extend.core import Primitive
 
-from ..guards import (
+from jaqmc.laplacian.guards import (
     dense_jacobian_needs_materialization,
     is_dense_laptuple,
     is_local1_laptuple,
     is_local2_laptuple,
     is_sparse_laptuple,
 )
-from ..sparse import (
+from jaqmc.laplacian.sparse import (
     OwnerRole,
     OwnerRoles,
     SparseJacobian,
     canonical_axes,
     canonical_axis,
 )
-from ..types import LaplacianHandler, LapTuple
+from jaqmc.laplacian.types import LaplacianHandler, LapTuple
+
 from .core import (
     fallback_dense,
     wrap_linear,

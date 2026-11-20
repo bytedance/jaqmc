@@ -19,12 +19,9 @@ import jax
 import jax.numpy as jnp
 from jax.extend.core import Primitive
 
-from ..guards import is_sparse_laptuple
-from ..types import (
-    ArrayOrLapTuple,
-    LaplacianHandler,
-    LapTuple,
-)
+from jaqmc.laplacian.guards import is_sparse_laptuple
+from jaqmc.laplacian.types import ArrayOrLapTuple, LaplacianHandler, LapTuple
+
 from .core import (
     wrap_elementwise,
     wrap_general,

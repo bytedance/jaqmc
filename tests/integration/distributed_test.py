@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ..utils.distributed import find_free_port, redirect_stdout_stderr, setup_envs
+from tests.utils.distributed import find_free_port, redirect_stdout_stderr, setup_envs
 
 
 def init_runtime(workflow):

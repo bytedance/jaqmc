@@ -17,7 +17,7 @@ from typing import Any
 import jax
 from jax.extend.core import Primitive
 
-from ..types import ArrayOrLapTuple, LaplacianHandler
+from jaqmc.laplacian.types import ArrayOrLapTuple, LaplacianHandler
 
 
 def handle_convert_element_type(

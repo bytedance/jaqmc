@@ -17,7 +17,7 @@ from typing import Literal, overload
 
 from jax.extend.core import Primitive
 
-from ..types import LaplacianHandler
+from jaqmc.laplacian.types import LaplacianHandler
 
 logger = logging.getLogger(__name__)
 

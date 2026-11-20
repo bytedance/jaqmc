@@ -158,9 +158,9 @@ def custom_laplacian[**P, R: PyTree](
             )
 
         if args and _is_flax_module(args[0]):
-            from flax.linen import transforms
+            from flax import linen as nn
 
-            return transforms.decorator_lift_transform(
+            return nn.transforms.decorator_lift_transform(
                 _lift_flax_custom_laplacian, (fn, rule_fn)
             )(*args)
 

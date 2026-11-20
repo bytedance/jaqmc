@@ -149,17 +149,16 @@ preview = true
 # Allow en-dash (U+2013)
 allowed-confusables = ["–"]
 select = [
-    "F", "E", "W", # pyflakes and pycodestyle
-    "D", "DOC",    # pydocstyle and pydoclint
-    "G", "LOG",    # logging rules
-    "RUF",         # ruff rules
-    "I",           # isort
-    "CPY",         # copyright header
-    "ERA",         # commented code
-    "FURB", "UP",  # modernize code
-    "SIM", "C90",  # simplify code
-    "PLW", "PLE",  # pylint rules
-    "banned-api",  # banned imports
+    "F", "E", "W",     # pyflakes and pycodestyle
+    "D", "DOC",        # pydocstyle and pydoclint
+    "G", "LOG",        # logging rules
+    "RUF",             # ruff rules
+    "I", "ICN", "TID", # isort and import conventions
+    "CPY",             # copyright header
+    "ERA",             # commented code
+    "FURB", "UP",      # modernize code
+    "SIM", "C90",      # simplify code
+    "PLW", "PLE",      # pylint rules
 ]
 ignore = [
     "D1",  # Allow missing docstring
@@ -176,6 +175,21 @@ ignore = [
     "DOC",
     "lambda-assignment",
 ]
+
+[tool.ruff.lint.flake8-import-conventions]
+banned-from = [
+    "flax.linen",
+    "jax.lax",
+    "jax.numpy",
+    "numpy",
+]
+
+[tool.ruff.lint.flake8-import-conventions.extend-aliases]
+"flax.linen" = "nn"
+"jax.flatten_util" = "jfu"
+"jax.numpy" = "jnp"
+"jax.scipy" = "jsp"
+"jax.tree_util" = "jtu"
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

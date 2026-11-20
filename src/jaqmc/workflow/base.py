@@ -3,7 +3,7 @@
 
 """Workflow configuration roots and common runtime lifecycle."""
 
-import datetime
+import datetime as dt
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import field
@@ -56,7 +56,7 @@ class WorkflowConfig:
 
     def __post_init__(self) -> None:
         if not self.save_path:
-            date_string = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            date_string = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
             dirname = f"jaqmc_{date_string}"
             project_root = _cwd_in_project_root()
             self.save_path = str(
@@ -189,7 +189,7 @@ class Workflow:
 
     def config_backup_path(self) -> UPath:
         """Return an unused backup path for the current snapshot."""
-        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        timestamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
         config_stem = self.config_path().stem
         history_dir = self.save_path / "config_history"
         backup_stem = f"{config_stem}.backup_{timestamp}"

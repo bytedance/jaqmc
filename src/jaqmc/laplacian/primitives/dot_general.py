@@ -19,16 +19,21 @@ import jax
 import jax.numpy as jnp
 from jax.extend.core import Primitive
 
-from ..guards import is_sparse_laptuple
-from ..precision import ContractionMode, current_contraction_mode, scaled_dot_general
-from ..sparse import (
+from jaqmc.laplacian.guards import is_sparse_laptuple
+from jaqmc.laplacian.precision import (
+    ContractionMode,
+    current_contraction_mode,
+    scaled_dot_general,
+)
+from jaqmc.laplacian.sparse import (
     Local1Jacobian,
     Local2Jacobian,
     OwnerRole,
     OwnerRoles,
     SparseJacobian,
 )
-from ..types import ArrayOrLapTuple, LaplacianHandler, LapTuple
+from jaqmc.laplacian.types import ArrayOrLapTuple, LaplacianHandler, LapTuple
+
 from .core import (
     fallback_dense,
     pack_laptuple,
