@@ -178,10 +178,12 @@ class MoleculeWorkflowBase:
 
     def __post_init__(self) -> None:
         system = self.system() if callable(self.system) else self.system
+        ecp_coefficients = system.ecp_coefficients
+        self.estimators.energy.ecp.resolve_quadrature_rules(ecp_coefficients)
         self.estimators.energy.set_enabled(
             ph=bool(system.ph_elements),
             kinetic=not system.ph_elements,
-            ecp=bool(system.ecp_coefficients),
+            ecp=bool(ecp_coefficients),
         )
 
 

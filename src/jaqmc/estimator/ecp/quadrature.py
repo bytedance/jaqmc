@@ -4,10 +4,11 @@
 """Spherical quadrature rules for ECP nonlocal integration.
 
 This module provides numerical integration over the unit sphere using
-polyhedron-based quadrature rules (icosahedral and octahedral).
+tetrahedral, octahedral, and icosahedral quadrature rules.
 """
 
 from enum import StrEnum
+from math import sqrt
 from typing import ClassVar
 
 from jax import numpy as jnp
@@ -20,6 +21,7 @@ __all__ = [
     "Icosahedron",
     "Octahedron",
     "Quadrature",
+    "Tetrahedron",
     "get_quadrature",
 ]
 
@@ -31,6 +33,7 @@ class ECPQuadrature(StrEnum):
     ``ECPEnergy.quadrature_id`` selects ``icosahedron_12``.
     """
 
+    tetrahedron_4 = "tetrahedron_4"
     octahedron_6 = "octahedron_6"
     octahedron_18 = "octahedron_18"
     octahedron_26 = "octahedron_26"
@@ -129,6 +132,26 @@ class Quadrature:
             Integral approximation (scaled by :math:`4\pi`).
         """
         return jnp.sum(values * self.coefs, axis=-1) * 4 * jnp.pi
+
+
+class Tetrahedron(Quadrature):
+    """Four-point tetrahedral quadrature, exact through polynomial degree two."""
+
+    def __init__(self, n_points: int = 4) -> None:
+        super().__init__(n_points)
+        if n_points != 4:
+            raise ValueError(
+                f"Tetrahedron quadrature supports 4 points, got {n_points}"
+            )
+        self.pts = jnp.array(
+            [
+                [0.0, 0.0, 1.0],
+                [2 * sqrt(2) / 3, 0.0, -1 / 3],
+                [-sqrt(2) / 3, sqrt(6) / 3, -1 / 3],
+                [-sqrt(2) / 3, -sqrt(6) / 3, -1 / 3],
+            ]
+        )
+        self.coefs = jnp.full((4,), 0.25)
 
 
 class Octahedron(Quadrature):
@@ -268,7 +291,9 @@ def get_quadrature(
         quad_type, n_points_str = quadrature_id.value.split("_")
         n_points = int(n_points_str)
 
-        if quad_type == "octahedron":
+        if quad_type == "tetrahedron":
+            _QUADRATURE_REGISTRY[quadrature_id] = Tetrahedron(n_points)
+        elif quad_type == "octahedron":
             _QUADRATURE_REGISTRY[quadrature_id] = Octahedron(n_points)
         elif quad_type == "icosahedron":
             _QUADRATURE_REGISTRY[quadrature_id] = Icosahedron(n_points)

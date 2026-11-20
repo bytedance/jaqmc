@@ -28,6 +28,7 @@ from .quadrature import (
     Icosahedron,
     Octahedron,
     Quadrature,
+    Tetrahedron,
     get_quadrature,
 )
 
@@ -37,5 +38,6 @@ __all__ = [
     "Icosahedron",
     "Octahedron",
     "Quadrature",
+    "Tetrahedron",
     "get_quadrature",
 ]

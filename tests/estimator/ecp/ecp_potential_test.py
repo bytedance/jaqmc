@@ -202,7 +202,7 @@ class TestSelectNearestCores:
         r_ea_vectors = jnp.ones((1, 2, 3))
         r_ea_distances = jnp.array([[1.0, 2.0]])
 
-        sel_v, _sel_vec, sel_d = _select_nearest_cores(
+        sel_v, _sel_vec, sel_d, _ = _select_nearest_cores(
             ecp_values, r_ea_vectors, r_ea_distances, max_core=5
         )
 
@@ -226,7 +226,7 @@ class TestSelectNearestCores:
             ]
         )
 
-        sel_v, _, sel_d = _select_nearest_cores(
+        sel_v, _, sel_d, _ = _select_nearest_cores(
             ecp_values, r_ea_vectors, r_ea_distances, max_core=2
         )
 
@@ -247,7 +247,7 @@ class TestSelectNearestCores:
         r_ea_vectors = jnp.zeros((1, 3, 3))
         r_ea_distances = jnp.array([[5.0, 1.0, 3.0]])
 
-        sel_v, _, sel_d = _select_nearest_cores(
+        sel_v, _, sel_d, _ = _select_nearest_cores(
             ecp_values, r_ea_vectors, r_ea_distances, max_core=1
         )
 

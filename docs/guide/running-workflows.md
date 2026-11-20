@@ -68,6 +68,7 @@ else is usually a second-order adjustment.
 
 Once your baseline configuration is working, you can reduce step time on wavefunctions that support reduced-precision modes by accelerating Forward Laplacian contractions and forward-heavy consumers such as MCMC sampling or nonlocal integrals. See <project:mixed-precision.md>.
 
+(recipe-fit-larger-runs-in-memory)=
 #### Fit larger runs in memory
 
 If a run does not fit in device memory, first decide whether you can change the walker
