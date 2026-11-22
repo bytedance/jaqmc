@@ -105,7 +105,7 @@ See the [documentation](https://jaqmc.readthedocs.io/latest/getting-started/quic
 - **Train a real system**: See [Molecules](https://jaqmc.readthedocs.io/latest/systems/molecule/index.html), [Solids](https://jaqmc.readthedocs.io/latest/systems/solid/index.html), or [Quantum Hall](https://jaqmc.readthedocs.io/latest/systems/hall/index.html).
 - **Understand the framework**: Read [Core Concepts](https://jaqmc.readthedocs.io/latest/getting-started/concepts.html).
 - **Extend JaQMC**: Start from [Extending JaQMC](https://jaqmc.readthedocs.io/latest/extending/index.html).
-- **Contribute code**: See [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Contribute code**: See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Contributing Guide](https://jaqmc.readthedocs.io/latest/extending/contributing.html).
 
 ## Development
 

@@ -27,6 +27,10 @@ Verify the install works:
 jaqmc hydrogen-atom train
 ```
 
+## Working with Coding Agents
+
+The repository includes [`AGENTS.md`](AGENTS.md) for coding agents and [`.agents/skills/jaqmc-code-review/SKILL.md`](.agents/skills/jaqmc-code-review/SKILL.md) for pre-submission code review. The [Working with Coding Agents](https://jaqmc.readthedocs.io/latest/extending/contributing.html#working-with-coding-agents) section of the Contributing Guide outlines key habits for discussing architecture and running pre-submission agent reviews.
+
 ## Running Checks
 
 ```bash
@@ -38,11 +42,10 @@ prek run --all-files             # All hooks at once
 
 ## Full Contributing Guide
 
-For code style, docstrings, testing conventions, and documentation setup, see the **Contributing** section in the rendered docs (`docs/extending/contributing.md`). To build the docs locally:
+For code style, docstrings, testing conventions, and documentation setup, see the [Contributing Guide](https://jaqmc.readthedocs.io/latest/extending/contributing.html) (`docs/extending/contributing.md`). To preview the docs locally:
 
 ```bash
-uv sync --frozen --group docs
-sphinx-autobuild docs docs/_build --watch src
+uv run --group docs sphinx-autobuild docs docs/_build --watch src
 ```
 
 Then visit http://localhost:8000.

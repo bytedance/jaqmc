@@ -35,6 +35,7 @@ Use this structure to locate existing code and place new files where they belong
 
 ## Code Architecture & Cohesion
 
+- **Extension Guides**: Before implementing or modifying workflows, wavefunctions, or components, read the relevant guide under `docs/extending/` (or `docs/contrib/` for contrib packages).
 - **Cohesive Design (No Patchwork)**: Implementations must feel native to the existing codebase rather than an accumulation of ad-hoc workarounds, special-case flags, or layered hotfixes. Follow existing protocols, stage builders, and configuration patterns:
   - **Config & Wiring**: Decorate configurable components with `@configurable_dataclass` (`jaqmc.utils.config`) and declare runtime-injected dependencies with `runtime_dep()` / `wire()` (`jaqmc.utils.wiring`).
   - **Workflows & Stages**: Assemble training and evaluation pipelines through `Workflow` (`jaqmc.workflow.base`), work stages (`VMCWorkStage`, `EvaluationWorkStage`, `SamplingWorkStage`), and stage builders (`VMCStageBuilder`, `EvalStageBuilder`, `SamplingStageBuilder` in `jaqmc.workflow.stage`).
@@ -53,7 +54,7 @@ uv run pytest -n <workers>                # Run in parallel with an explicit wor
 uv run jaqmc <app> train --dry-run        # Validate config resolution and workflow wiring without running training
 ```
 
-> **Note on parallelization**: Do not pass `-n auto` unless `PYTEST_XDIST_AUTO_NUM_WORKERS` is set. By default, `pytest-xdist` reads the host CPU count rather than container or cgroup CPU/memory limits, which can spawn too many JAX worker processes and exhaust memory. Prefer targeted test runs during development, and use an explicit, conservative `-n <workers>` count when running the full suite.
+> **Note on parallelization**: Do not pass `-n auto` unless `PYTEST_XDIST_AUTO_NUM_WORKERS` is set. By default, `pytest-xdist` reads the host CPU count rather than container or cgroup CPU/memory limits, which can spawn too many JAX worker processes and exhaust memory. Prefer targeted test runs during development, and use an explicit, conservative `-n <workers>` count when running the full suite. See `tests/conftest.py` for multi-device and precision markers.
 
 ### Writing Tests Wisely
 
@@ -85,7 +86,7 @@ uvx prek run --all-files                     # Run all pre-commit hooks (ruff, m
   - **Tone & Style**: Prefer capability-focused phrasing ("X computes...", "Behavior is configured by...") over imperatives ("Use X to...") outside step-by-step task flows, and avoid em dashes or semicolons in prose.
   - **Cross-References**: Use `<project:path/to/page.md>` or `<project:#target>` for automatic titles, and `[custom text](path/to/page.md)` or `[custom text](#target)` for custom link text. Explicit `(target)=` labels are global across the docset, so reference them directly as `#target` rather than `path/to/page.md#target`. For Python symbols, use `{class}`, `{func}`, `{meth}`, or `{mod}` roles (e.g., ``{class}`~jaqmc.wavefunction.Wavefunction` ``). For configuration keys rendered by `config-defaults`, use the `{cfgkey}` role (e.g., ``{cfgkey}`workflow.batch_size <systems-molecule-train-cfg-workflow-batch-size>` ``). For repository source files and directories, prefer the `{ghsrc}` role (e.g., ``{ghsrc}`src/jaqmc/app/hydrogen_atom.py` ``).
   - **Math Formatting**: In MyST Markdown pages (`docs/**/*.md`), use dollar math (`$...$` for inline and `$$...$$` for display blocks). In Python docstrings (which are parsed as reST), use `:math:` and `.. math::`.
-- **Concise Comments & Docstrings**: Write Google-style docstrings (using reST syntax, such as `` ``code`` `` and `:math:` / `.. math::`) and inline comments that are accurate and informative without restating obvious code mechanics. Document config dataclass fields under `Args:` in the class docstring so docs can extract them.
+- **Concise Comments & Docstrings**: Write Google-style docstrings (using reST syntax, such as `` ``code`` `` and `:math:` / `.. math::`) and inline comments that are accurate and informative without restating obvious code mechanics. Document config dataclass fields under `Args:` in the class docstring so docs can extract them, and format literature citations as ``Author et al., "Title", `Journal Vol, Page (Year) <https://doi.org/...>`_``.
 
 ### Building Documentation
 
@@ -97,4 +98,5 @@ uv run --group docs sphinx-autobuild docs docs/_build --watch src   # Live-reloa
 ## Commits
 
 - **Subject line**: Lowercase (unless starting with a proper noun), **max 50 characters**.
-- **Body**: Explain *why* the change was made and what collaborators should be aware of going forward, rather than listing what changed.
+- **Body**: Explain *why* the change was made, along with any breaking changes, deliberate trade-offs, or non-obvious constraints, rather than listing what changed.
+- **Keep intent synchronized**: Commit messages and PR/MR descriptions are the record of intent, scope, and deliberate trade-offs. Update them whenever an amend, rebase, or refactor changes the design or trade-offs, and confirm with the user when intent, breaking changes, or non-obvious trade-offs need sign-off (especially for PR/MR descriptions).
