@@ -84,11 +84,11 @@ def test_estimator_collection_flattens_nested_estimators_in_order():
         )
     )
 
-    assert list(flattened) == ["before", "first", "second", "after"]
+    assert list(flattened) == ["before", "nested.first", "nested.second", "after"]
     assert flattened == {
         "before": before,
-        "first": first,
-        "second": second,
+        "nested.first": first,
+        "nested.second": second,
         "after": after,
     }
 
@@ -104,13 +104,13 @@ def test_estimator_collection_skips_estimators_disabled_after_construction():
     )
 
     collection.nested.set_enabled(second=False)
-    assert not collection.is_enabled("second")
-    assert collection.is_enabled("first")
-    assert list(collection) == ["before", "first", "after"]
-    assert "second" not in collection
+    assert not collection.is_enabled("nested.second")
+    assert collection.is_enabled("nested.first")
+    assert list(collection) == ["before", "nested.first", "after"]
+    assert "nested.second" not in collection
 
     collection.set_enabled(nested=False)
-    assert not collection.is_enabled("first")
+    assert not collection.is_enabled("nested.first")
     assert list(collection) == ["before", "after"]
     assert list(EstimatorPipeline(collection).estimators) == ["before", "after"]
 

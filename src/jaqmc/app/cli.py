@@ -122,6 +122,65 @@ def cli():
     pass
 
 
+# --- cite ---
+
+
+@cli.command(help="Export BibTeX entries for JaQMC and its components.")
+@click.argument("keys", nargs=-1)
+@click.option(
+    "--list",
+    "list_all",
+    is_flag=True,
+    help="List available citation keys and titles.",
+)
+@click.option(
+    "--all",
+    "export_all",
+    is_flag=True,
+    help="Print BibTeX entries for all available citations.",
+)
+def cite(keys: tuple[str, ...], list_all: bool, export_all: bool) -> None:
+    """Export BibTeX entries or list available citation keys.
+
+    Raises:
+        click.UsageError: If no mode is given or mutually exclusive modes are
+            combined.
+        click.ClickException: If any requested citation key is unknown.
+    """
+    from jaqmc.utils import citations
+
+    modes = sum((bool(keys), list_all, export_all))
+    if modes == 0:
+        raise click.UsageError("Specify one or more citation KEYS, --list, or --all.")
+    if modes > 1:
+        raise click.UsageError("KEYS, --list, and --all are mutually exclusive.")
+
+    catalog = citations.load_citations()
+
+    if list_all:
+        if not catalog:
+            return
+        key_width = max(len(k) for k in catalog)
+        for c in catalog.values():
+            click.echo(f"{c.key:<{key_width}}  {c.title}")
+        return
+
+    if export_all:
+        selected = list(catalog.values())
+    else:
+        unknown = [k for k in dict.fromkeys(keys) if k not in catalog]
+        if unknown:
+            raise click.ClickException(
+                "Unknown citation key(s): "
+                + ", ".join(unknown)
+                + ". Run 'jaqmc cite --list' to see available keys."
+            )
+        requested = set(keys)
+        selected = [c for k, c in catalog.items() if k in requested]
+
+    click.echo("\n\n".join(c.bibtex for c in selected))
+
+
 # --- hydrogen_atom ---
 
 

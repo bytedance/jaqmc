@@ -10,6 +10,7 @@ import jax
 import kfac_jax
 import optax
 
+from jaqmc import citations
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import BatchedData
 from jaqmc.optimizer.schedule import Standard
@@ -110,6 +111,10 @@ class KFACOptimizer:
     use_cholesky_inversion: bool = False
     wavefunction_precision: str | None = None
     f_log_psi: NumericWavefunctionEvaluate = runtime_dep()
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        return {citations.kfac}
 
     def init(
         self,

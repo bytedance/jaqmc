@@ -9,6 +9,7 @@ from typing import Annotated
 
 from jax import numpy as jnp
 
+from jaqmc import citations
 from jaqmc.app.solid.hamiltonian import PotentialEnergy
 from jaqmc.estimator import EstimatorCollection, HideLoss, WithToggles
 from jaqmc.estimator.kinetic import EuclideanKinetic
@@ -104,6 +105,10 @@ class ElectronGasWorkflowBase:
 
     def __post_init__(self) -> None:
         _validate_wavefunction(self.wf)
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        return getattr(super(), "citations", set()) | {citations.deepsolid}
 
 
 @configurable_dataclass

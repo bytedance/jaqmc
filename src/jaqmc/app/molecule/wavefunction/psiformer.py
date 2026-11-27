@@ -10,6 +10,7 @@ from typing import Literal, cast
 import jax
 from jax import numpy as jnp
 
+from jaqmc import citations
 from jaqmc.app.molecule.data import MoleculeData
 from jaqmc.app.molecule.wavefunction.base import MoleculeWavefunctionModule
 from jaqmc.geometry import obc
@@ -140,6 +141,10 @@ class PsiformerWavefunction(MoleculeWavefunctionModule):
                 )
             case JastrowType.NONE:
                 self.jastrow_layer = None
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        return {citations.psiformer}
 
     @property
     def contraction_mode(self) -> ContractionMode:

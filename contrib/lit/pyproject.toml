@@ -16,6 +16,9 @@ reproduction = ["matplotlib>=3.10.8"]
 [project.entry-points."jaqmc.apps"]
 lit = "jaqmc_contrib_lit.cli:lit"
 
+[project.entry-points."jaqmc.citations"]
+lit = "jaqmc_contrib_lit.citations"
+
 [tool.uv.sources]
 jaqmc = { workspace = true }
 

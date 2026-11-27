@@ -45,7 +45,7 @@ def test_angular_momentum_can_be_disabled_without_penalty():
 
 def test_eval_angular_momentum_without_energy():
     estimators = _eval_estimators({"estimators": {"energy": {"enabled": False}}})
-    assert "kinetic" not in estimators
+    assert "energy.kinetic" not in estimators
     assert isinstance(estimators["angular_momentum"], SphericalAngularMomentum)
 
 
@@ -73,7 +73,7 @@ def test_penalty_configures_angular_momentum_estimator():
 
 def test_default_energy_loss_grads():
     train_est = _train_estimators({})
-    total = train_est["total"]
+    total = train_est["energy.total"]
     assert isinstance(total, TotalEnergy)
     np.testing.assert_allclose(total.loss_weight, 1.0)
     grads = train_est["loss_grad"]
@@ -88,8 +88,8 @@ def test_default_energy_loss_grads():
     np.testing.assert_allclose(am.loss_weight.l_square, 0.0)
 
     eval_est = _eval_estimators({})
-    assert isinstance(eval_est["total"], TotalEnergy)
-    assert eval_est["total"].loss_weight is None
+    assert isinstance(eval_est["energy.total"], TotalEnergy)
+    assert eval_est["energy.total"].loss_weight is None
 
 
 def test_train_grads_override():

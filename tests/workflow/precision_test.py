@@ -93,7 +93,7 @@ def test_workflow_configures_consumer_wavefunction_precisions(tmp_path: Path) ->
     )
     assert (
         cast(
-            EuclideanKinetic, stage.estimators.estimators["kinetic"]
+            EuclideanKinetic, stage.estimators.estimators["energy.kinetic"]
         ).wavefunction_precision
         == "fp16_mixed"
     )

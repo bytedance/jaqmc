@@ -19,7 +19,7 @@ from pathlib import Path
 from docutils import nodes
 from sphinx.application import Sphinx
 from sphinx.deprecation import RemovedInSphinx10Warning
-from sphinx.util.docutils import SphinxRole
+from sphinx.util.docutils import SphinxDirective, SphinxRole
 
 sys.path.insert(0, os.path.abspath("."))
 from config_reference import setup as config_reference_setup
@@ -208,8 +208,39 @@ class GitHubSourceRole(SphinxRole):
         return [ref_node], []
 
 
+class BibtexDirective(SphinxDirective):
+    """Render one or more BibTeX entries from :mod:`jaqmc.citations`.
+
+    Usage in MyST::
+
+        ```{bibtex} ren_jaqmc_2023
+        ```
+    """
+
+    required_arguments = 1
+    final_argument_whitespace = True
+
+    def run(self) -> list[nodes.Node]:
+        from jaqmc import citations as core_citations
+        from jaqmc.utils.citations import Citation
+
+        if core_citations.__file__ is not None:
+            self.env.note_dependency(core_citations.__file__)
+        by_key = {
+            c.key: c for c in vars(core_citations).values() if isinstance(c, Citation)
+        }
+        keys = self.arguments[0].split()
+        if missing := [k for k in keys if k not in by_key]:
+            raise self.error(
+                f"Unknown citation key(s) in jaqmc.citations: {', '.join(missing)}"
+            )
+        text = "\n\n".join(by_key[k].bibtex for k in keys)
+        return [nodes.literal_block(text, text, language="bibtex")]
+
+
 def setup(app: Sphinx):
     app.add_role("ghsrc", GitHubSourceRole())
+    app.add_directive("bibtex", BibtexDirective)
     config_reference_setup(app)
 
     def configure_for_builder(app):

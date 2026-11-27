@@ -10,6 +10,7 @@ from typing import Annotated, Protocol, runtime_checkable
 import jax
 from jax import numpy as jnp
 
+from jaqmc import citations
 from jaqmc.estimator import EstimatorCollection, HideLoss, WithToggles
 from jaqmc.estimator.kinetic import EuclideanKinetic
 from jaqmc.estimator.loss_grad import LossGrad
@@ -194,10 +195,17 @@ class MoireWorkflowBase:
         if self.system.is_integer_filling and self.wf.k_com is not None:
             raise ValueError("k_com must be None when phase_mode='singlephase'")
         if self.wf.nlayers != 2:
-            if self.estimators.is_enabled("moire_potential"):
+            if self.estimators.is_enabled("energy.moire_potential"):
                 raise ValueError("MoirePotential supports exactly two layers.")
-            if self.estimators.is_enabled("soc"):
+            if self.estimators.is_enabled("energy.soc"):
                 raise ValueError("MoireSOC supports exactly two layers.")
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        return getattr(super(), "citations", set()) | {
+            citations.moire_wigner,
+            citations.moire_ti,
+        }
 
 
 @configurable_dataclass
