@@ -22,9 +22,11 @@ from jaqmc.app.molecule.wavefunction.ferminet import FermiNetWavefunction
 from jaqmc.sampler import SamplerLike
 from jaqmc.sampler.base import SamplePlan
 from jaqmc.sampler.mcmc import MCMCSampler
+from jaqmc.utils.citations import Citation
 from jaqmc.utils.config import ModuleConfig, configurable_dataclass
 from jaqmc.utils.wiring import wire
 from jaqmc.workflow.base import Workflow
+from jaqmc_contrib_lit import citations as lit_citations
 from jaqmc_contrib_lit.common import (
     _AXIS_NAMES,
     _axis_indices,
@@ -90,6 +92,10 @@ class LITWorkflow(SourceStageMixin, TrainingMixin, ScanMixin, Workflow):
 
     def build_runtime(self) -> None:
         wire(self.sampler)
+
+    @property
+    def citations(self) -> set[Citation]:
+        return super().citations | {lit_citations.lit}
 
     def run(self) -> None:
         self._run_serial_scan()

@@ -14,6 +14,7 @@ from typing import Any, Literal
 import jax
 from jax import numpy as jnp
 
+from jaqmc import citations
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import Data
 from jaqmc.estimator.base import PerWalkerEstimator
@@ -84,6 +85,13 @@ class PHEnergy(PerWalkerEstimator):
     electrons_field: str = runtime_dep(default="electrons")
     atoms_field: str = runtime_dep(default="atoms")
     distance_fn: DistanceFunction = runtime_dep(default=pair_displacements_between)
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        result = {citations.ph_bennett, citations.ph_ichibha, citations.ph_fu}
+        if self.kinetic_backend == "forward_laplacian":
+            result.add(citations.fwdlap)
+        return result
 
     def init(self, data: Data, rngs: PRNGKey) -> None:
         del rngs

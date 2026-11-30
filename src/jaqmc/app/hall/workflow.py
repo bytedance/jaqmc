@@ -9,6 +9,7 @@ from typing import Annotated
 
 from jax import numpy as jnp
 
+from jaqmc import citations
 from jaqmc.estimator import EstimatorCollection, HideLoss, WithToggles
 from jaqmc.estimator.angular_momentum import (
     SphericalAngularMomentum,
@@ -176,10 +177,14 @@ class HallWorkflowBase:
     def __post_init__(self) -> None:
         if self.estimators.is_enabled(
             "angular_projection"
-        ) and not self.estimators.is_enabled("total"):
+        ) and not self.estimators.is_enabled("energy.total"):
             raise ValueError(
                 "Angular-momentum projection requires the total energy estimator."
             )
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        return getattr(super(), "citations", set()) | {citations.deephall}
 
 
 @configurable_dataclass

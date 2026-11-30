@@ -9,6 +9,7 @@ import jax
 from flax import linen as nn
 from jax import numpy as jnp
 
+from jaqmc import citations
 from jaqmc.array_types import Params
 from jaqmc.geometry.pbc import DistanceType, SymmetryType
 from jaqmc.utils.supercell import (
@@ -224,6 +225,10 @@ class MoireWavefunction(Wavefunction[MoireData, ComplexLogDetOutput]):
     nlayers: int = 2
     distance_type: DistanceType = DistanceType.tri
     sym_type: SymmetryType = SymmetryType.minimal
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        return {citations.ferminet}
 
     def setup(self) -> None:
         """Validates the phase mode and builds the wavefunction layers.

@@ -15,6 +15,7 @@ from typing import Any
 
 from jax import numpy as jnp
 
+from jaqmc import citations
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import Data
 from jaqmc.estimator.base import PerWalkerEstimator
@@ -89,6 +90,12 @@ class SphericalKinetic(PerWalkerEstimator):
 
     def __post_init__(self):
         require_forward_laplacian(self.mode)
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        if self.mode == LaplacianMode.forward_laplacian:
+            return {citations.fwdlap}
+        return set()
 
     def evaluate_single_walker(
         self,

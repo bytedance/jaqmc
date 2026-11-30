@@ -14,6 +14,7 @@ from flax import linen as nn
 from jax import numpy as jnp
 from jax.typing import DTypeLike
 
+from jaqmc import citations
 from jaqmc.utils.config import configurable_dataclass
 
 from ._pair_factor import log_pair_factor
@@ -62,6 +63,12 @@ class DressingConfig:
             raise ValueError("dressing degree must be nonnegative.")
         if self.type != "laughlin" and self.degree % 2:
             raise ValueError("full dressing requires an even degree.")
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        if self.degree > 0 and self.type == "full":
+            return {citations.hall_dressing}
+        return set()
 
 
 def reduced_monopole_strength(*, flux: int, degree: int, nelec: int) -> float:

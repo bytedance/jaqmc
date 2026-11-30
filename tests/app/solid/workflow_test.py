@@ -86,5 +86,14 @@ def test_solid_workflow_enables_ecp_estimator_only_when_system_has_ecp():
         }
     )
 
-    assert list(all_electron.estimators) == ["potential", "kinetic", "total"]
-    assert list(ecp.estimators) == ["potential", "kinetic", "ecp", "total"]
+    assert list(all_electron.estimators) == [
+        "energy.potential",
+        "energy.kinetic",
+        "energy.total",
+    ]
+    assert list(ecp.estimators) == [
+        "energy.potential",
+        "energy.kinetic",
+        "energy.ecp",
+        "energy.total",
+    ]

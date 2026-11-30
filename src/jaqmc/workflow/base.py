@@ -14,9 +14,11 @@ import jax
 from pydantic import Field
 from upath import UPath
 
+from jaqmc import citations
 from jaqmc.array_types import PRNGKey
 from jaqmc.data import BatchedData, Data
 from jaqmc.utils import parallel_jax
+from jaqmc.utils.citations import collect_citations, format_citation_summary
 from jaqmc.utils.config import (
     config_to_yaml,
     configurable_dataclass,
@@ -73,6 +75,10 @@ class Workflow:
     logging: LoggingConfig = field(default_factory=LoggingConfig)
     jax: JaxConfig = field(default_factory=JaxConfig)
     distributed: DistributedConfig = field(default_factory=DistributedConfig)
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        return {citations.jaqmc}
 
     @classmethod
     def from_config(
@@ -205,6 +211,9 @@ class Workflow:
             previous_yaml = config_path.read_text() if config_path.exists() else None
             current_yaml = self.to_yaml()
             logger.info("Resolved configurations:\n%s", current_yaml)
+            summary = format_citation_summary(collect_citations(self))
+            if summary:
+                logger.info("%s", summary)
             if not dry_run:
                 config_path.parent.mkdir(parents=True, exist_ok=True)
                 if previous_yaml is not None and previous_yaml != current_yaml:

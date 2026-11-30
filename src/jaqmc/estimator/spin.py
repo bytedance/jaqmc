@@ -17,6 +17,7 @@ from typing import Any, Literal
 import jax
 from jax import numpy as jnp
 
+from jaqmc import citations
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import BatchedData, Data
 from jaqmc.estimator.base import PerWalkerEstimator
@@ -87,6 +88,12 @@ class SpinSquared(PerWalkerEstimator):
     wavefunction_precision: str | None = None
     phase_logpsi: Any = runtime_dep()
     data_field: str = runtime_dep(default="electrons")
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        if (self.loss_weight or 0.0) > 0 or self.mode == "single_electron":
+            return {citations.spin_penalty}
+        return set()
 
     def init(self, data: Data, rngs: PRNGKey) -> jnp.ndarray | None:
         del data, rngs

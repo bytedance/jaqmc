@@ -8,6 +8,7 @@ import jax
 from flax import linen as nn
 from jax import numpy as jnp
 
+from jaqmc import citations
 from jaqmc.array_types import Params
 from jaqmc.geometry.pbc import DistanceType, SymmetryType
 from jaqmc.laplacian.precision import ContractionMode, jacobian_contraction_scope
@@ -130,6 +131,10 @@ class SolidWavefunction(Wavefunction[SolidData, ComplexLogDetOutput]):
         self.logdet_layer = LogDet(
             dtype=None if self.precision == "standard" else jnp.float32
         )
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        return {citations.ferminet}
 
     @property
     def contraction_mode(self) -> ContractionMode:

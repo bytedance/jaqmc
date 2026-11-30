@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 import jax
 import optax
 
+from jaqmc import citations
 from jaqmc.array_types import Params
 from jaqmc.data import BatchedData
 from jaqmc.optimizer.schedule import Standard
@@ -111,6 +112,15 @@ class SROptimizer:
     gram_solve_prec: SolvePrecision = "F64"
     wavefunction_precision: str | None = None
     f_log_psi: NumericWavefunctionEvaluate = runtime_dep()
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        result = {citations.sr, citations.min_sr}
+        if self.spring_mu is not None:
+            result.add(citations.spring)
+        if self.march_beta is not None:
+            result.add(citations.march)
+        return result
 
     def init(
         self,

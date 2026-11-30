@@ -7,6 +7,7 @@ from typing import Literal, cast
 import jax
 from jax import numpy as jnp
 
+from jaqmc import citations
 from jaqmc.app.molecule.data import MoleculeData
 from jaqmc.app.molecule.wavefunction.base import MoleculeWavefunctionModule
 from jaqmc.laplacian.precision import ContractionMode, jacobian_contraction_scope
@@ -92,6 +93,10 @@ class FermiNetWavefunction(MoleculeWavefunctionModule):
         self.logdet_layer = LogDet(
             dtype=None if self.precision == "standard" else jnp.float32
         )
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        return {citations.ferminet}
 
     @property
     def contraction_mode(self) -> ContractionMode:

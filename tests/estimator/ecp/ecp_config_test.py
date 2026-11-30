@@ -71,7 +71,11 @@ class TestRockSaltConfig:
         assert not callable(workflow.system)
         assert workflow.system.ph_elements == {"Fe", "S"}
         assert workflow.system.electron_spins == (11, 11)
-        assert list(workflow.estimators) == ["potential", "ph", "total"]
+        assert list(workflow.estimators) == [
+            "energy.potential",
+            "energy.ph",
+            "energy.total",
+        ]
 
 
 class TestTwoAtomChain:

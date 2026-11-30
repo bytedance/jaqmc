@@ -13,6 +13,7 @@ import numpy as np
 from jax import numpy as jnp
 from upath import UPath
 
+from jaqmc import citations
 from jaqmc.estimator import EstimatorCollection, HideLoss, WithToggles
 from jaqmc.estimator.density import FractionalAxis, FractionalDensity
 from jaqmc.estimator.ecp import ECPEnergy
@@ -237,6 +238,10 @@ class SolidWorkflowBase:
             kinetic=not system.ph_elements,
             ecp=bool(system.ecp_coefficients),
         )
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        return getattr(super(), "citations", set()) | {citations.deepsolid}
 
 
 @configurable_dataclass

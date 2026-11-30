@@ -128,8 +128,8 @@ ruff format .
 If you use JaQMC in your research, please cite the following paper, which introduced the first version of the software:
 
 ```bibtex
-@article{ren_towards_2023,
-  title = {Towards the Ground State of Molecules via Diffusion {{Monte Carlo}} on Neural Networks},
+@article{ren_jaqmc_2023,
+  title = {Towards the Ground State of Molecules via Diffusion {Monte Carlo} on Neural Networks},
   author = {Ren, Weiluo and Fu, Weizhong and Wu, Xiaojie and Chen, Ji},
   year = 2023,
   month = apr,

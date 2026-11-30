@@ -13,6 +13,7 @@ from jax import numpy as jnp
 from jax.typing import DTypeLike
 from scipy import special as ss
 
+from jaqmc import citations
 from jaqmc.app.hall.data import HallData
 from jaqmc.array_types import Params
 from jaqmc.geometry.sphere import cartesian_from_spinor
@@ -254,6 +255,12 @@ class MHPO(HallWavefunction):
         self.logdet_layer = LogDet(
             dtype=None if self.precision == "standard" else jnp.float32
         )
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        if self.backbone == "psiformer":
+            return {citations.psiformer}
+        return {citations.fwdlap}
 
     @property
     def contraction_mode(self) -> ContractionMode:

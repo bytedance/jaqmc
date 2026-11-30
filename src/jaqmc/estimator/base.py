@@ -32,23 +32,21 @@ class EstimatorCollection(Mapping):
 
     def __post_init__(self) -> None:
         self._enabled: dict[str, bool] = {}
-        seen: set[str] = set()
-        for name, _ in self._items(enabled_only=False):
-            if name in seen:
-                raise ValueError(
-                    f"Duplicate estimator name {name!r} in {type(self).__name__}."
-                )
-            seen.add(name)
+        for _ in self._items(enabled_only=False):
+            pass
 
-    def _items(self, enabled_only: bool = True) -> Iterator[tuple[str, "Estimator"]]:
+    def _items(
+        self, enabled_only: bool = True, prefix: str = ""
+    ) -> Iterator[tuple[str, "Estimator"]]:
         for f in fields(cast(Any, self)):
             if enabled_only and not getattr(self, "_enabled", {}).get(f.name, True):
                 continue
+            key = f"{prefix}.{f.name}" if prefix else f.name
             value = getattr(self, f.name)
             if isinstance(value, EstimatorCollection):
-                yield from value._items(enabled_only)
+                yield from value._items(enabled_only, prefix=key)
             elif isinstance(value, Estimator):
-                yield f.name, value
+                yield key, value
             else:
                 raise TypeError(
                     f"{type(self).__name__}.{f.name} must be an "

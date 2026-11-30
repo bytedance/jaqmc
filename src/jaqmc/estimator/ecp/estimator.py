@@ -20,6 +20,7 @@ from typing import Any, Self
 import numpy as np
 from jax import numpy as jnp
 
+from jaqmc import citations
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import Data
 from jaqmc.estimator.base import PerWalkerEstimator
@@ -134,6 +135,10 @@ class ECPEnergy(PerWalkerEstimator):
 
     def __post_init__(self) -> None:
         self._precision_tiers = _parse_precision_tiers(self.wavefunction_precision)
+
+    @property
+    def citations(self) -> set[citations.Citation]:
+        return {citations.ecp}
 
     def init(self, data: Data, rngs: PRNGKey) -> None:
         """Compute derived state from config + runtime deps.
