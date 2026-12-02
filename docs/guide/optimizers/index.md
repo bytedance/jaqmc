@@ -68,10 +68,9 @@ To use SR instead of the default KFAC:
 # Default FP64 Gram construction and solve
 jaqmc <app> train train.optim.module=sr
 
-# Fast mixed-precision SR optimizer step (add train.optim.gram_solve_prec=F32_PCG on non-FP64 GPUs such as H20)
+# Fast mixed-precision SR Gram construction (add train.optim.gram_solve_prec=F32_PCG on GPUs with limited FP64 throughput such as H20)
 jaqmc <app> train train.optim.module=sr \
-  train.optim.gram_dot_prec=F16 \
-  train.optim.wavefunction_precision=fp16_mixed
+  train.optim.gram_dot_prec=F16
 ```
 
 To accelerate the entire VMC step (including kinetic energy and MCMC sampling alongside SR), see <project:../mixed-precision.md>.
@@ -85,7 +84,7 @@ The key tunable parameters are:
 - `score_chunk_size` (default `null`) / `gram_num_chunks` (default `1`) - trade throughput for lower peak memory on large systems. Keep `score_chunk_size` at `null` (or as large a walker chunk as fits in memory, such as `128`–`512`) and `gram_num_chunks` small (`1`–`4`) to avoid extra backward-pass or multi-GPU `all_to_all` overhead.
 - `gram_dot_prec` (default `"F64"`) - precision mode for Gram matrix inner products. Set `"F16"` (or `"F16_X3"` under very small damping, $\lambda \le 10^{-5}$) to accelerate the Gram matrix product on FP16 Tensor Cores (see [Gram Matrix Precision](#sr-gram-precision)).
 - `gram_solve_prec` (default `"F64"`) - precision mode for Gram matrix accumulation and inversion (`"F64"`, `"F32_PCG"`, or `"F32"`). Keep `"F64"` on GPUs with full-rate FP64 Tensor Cores (such as A100 or H100), and set `"F32_PCG"` on GPUs with limited FP64 throughput (such as H20, see [Gram Matrix Precision](#sr-gram-precision)).
-- `wavefunction_precision` (default `null`) - wavefunction precision mode used for score evaluation (`null` inherits `wf.precision`, or set `"fp16_mixed"` to accelerate `grad_logpsi`, see <project:../mixed-precision.md>).
+- `wavefunction_precision` (default `null`) - wavefunction precision mode used for per-walker score evaluation (`null` inherits `wf.precision`, see <project:../mixed-precision.md>).
 
 For the derivation, failure mode, and efficient kernel-form update used by JaQMC, see {doc}`sr-spring-march`.
 
