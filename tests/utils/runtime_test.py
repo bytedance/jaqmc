@@ -8,7 +8,8 @@ import sys
 import textwrap
 from unittest.mock import call
 
-from jaqmc.utils.runtime import JaxConfig
+from jaqmc.utils.runtime import DistributedConfig, JaxConfig
+from jaqmc.workflow.base import Workflow
 
 
 def _run_cli_in_subprocess(
@@ -127,3 +128,41 @@ def test_cli_startup_enables_x64_from_config_without_truncation_warning():
         "disable_jit": False,
         "default_matmul_precision": "float32",
     }
+
+
+def test_distributed_config_auto_detects_slurm_and_allows_overrides(monkeypatch):
+    assert DistributedConfig.from_env() == DistributedConfig()
+
+    monkeypatch.setenv("SLURM_JOB_ID", "100")
+    monkeypatch.setenv("SLURM_STEP_NODELIST", "node[01-02]")
+    monkeypatch.setenv("SLURM_NTASKS", "2")
+    monkeypatch.setenv("SLURM_PROCID", "1")
+    monkeypatch.setenv("SLURM_LOCALID", "0")
+
+    detected = DistributedConfig.from_env()
+    assert detected.coordinator_address is not None
+    assert detected.coordinator_address.startswith("node01:")
+    assert detected.num_processes == 2
+    assert detected.process_id == 1
+
+    workflow = Workflow.from_config({}, ["distributed.wait_second_before_connect=2.5"])
+    assert workflow.distributed == DistributedConfig(
+        coordinator_address=detected.coordinator_address,
+        num_processes=2,
+        process_id=1,
+        wait_second_before_connect=2.5,
+    )
+
+
+def test_distributed_config_prefers_ompi_inside_slurm_allocation(monkeypatch):
+    monkeypatch.setenv("SLURM_JOB_ID", "100")
+    monkeypatch.setenv("OMPI_MCA_orte_hnp_uri", "1531576320.0;tcp://10.96.0.1:34911")
+    monkeypatch.setenv("OMPI_COMM_WORLD_SIZE", "4")
+    monkeypatch.setenv("OMPI_COMM_WORLD_RANK", "2")
+    monkeypatch.setenv("OMPI_COMM_WORLD_LOCAL_RANK", "0")
+
+    detected = DistributedConfig.from_env()
+    assert detected.coordinator_address is not None
+    assert detected.coordinator_address.startswith("10.96.0.1:")
+    assert detected.num_processes == 4
+    assert detected.process_id == 2
