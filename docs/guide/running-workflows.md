@@ -66,7 +66,7 @@ else is usually a second-order adjustment.
 
 #### Speed up runs with mixed precision
 
-Once your baseline configuration is working, you can reduce step time on wavefunctions that support reduced-precision modes by accelerating Forward Laplacian contractions and forward-heavy consumers such as MCMC sampling or nonlocal integrals. See <project:mixed-precision.md>.
+Once your baseline configuration is working, you can reduce step time on wavefunctions that support reduced-precision modes by accelerating Forward Laplacian contractions and forward-only consumers such as MCMC sampling or nonlocal integrals. See <project:mixed-precision.md>.
 
 #### Fit larger runs in memory
 

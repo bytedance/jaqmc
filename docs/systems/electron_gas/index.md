@@ -60,6 +60,14 @@ For statistically meaningful energies, reblock the saved
 independent. See [Running Workflows](../../guide/running-workflows.md) for
 checkpoint and evaluation mechanics.
 
+:::{admonition} Multi-GPU and mixed-precision training
+:class: tip
+
+The electron-gas wavefunction supports the `standard`, `fp16_jac`, and
+`fp16_mixed` precision modes via `wf.precision`. For faster production runs,
+see <project:/guide/multi-device.md> and <project:/guide/mixed-precision.md>.
+:::
+
 ## How it works
 
 In atomic units, JaQMC uses the finite-cell jellium Hamiltonian

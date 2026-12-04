@@ -182,7 +182,9 @@ Both `F16` and `F16_X3` rescale each score row by an exact power of two before c
 |---|---|---|---|---|
 | `F64` (default) | FP64 | Direct FP64 Cholesky | None | GPUs with full-rate FP64 compute (A100, H100), or small batch sizes where FP64 Cholesky is already negligible. |
 | `F32_PCG` | FP64 | FP32 Cholesky preconditioner | FP64 preconditioned conjugate gradient (PCG) | **Recommended on GPUs with limited FP64 throughput** (such as H20 or workstation GPUs). Runs the expensive $O(N_{\mathrm{batch}}^3)$ factorization in FP32 and recovers full FP64 solver accuracy in a few $O(N_{\mathrm{batch}}^2)$ FP64 PCG steps ($6\times$ to $7.5\times$ faster solve at $N_{\mathrm{batch}} = 4096$). |
-| `F32` | FP32 | Direct FP32 Cholesky | None | Pure-FP32 environments when `x64` is disabled and damping is relatively large ($\lambda \ge 10^{-2}$). |
+| `F32` | FP32 | Direct FP32 Cholesky | None | Pure-FP32 backends without FP64 support when damping is relatively large ($\lambda \ge 10^{-2}$). |
+
+`F64` and `F32_PCG` internally enable `x64` for the Gram block even when `jax.enable_x64=false`. Using `gram_solve_prec=F32` also requires setting `gram_dot_prec` to `F32`, `F16`, or `F16_X3`.
 
 ## Tuning Guide
 
@@ -197,6 +199,11 @@ Reach for these settings when something specific goes wrong:
 - You want simpler SR behavior for an ablation or comparison: disable MARCH with `train.optim.march_beta=null`.
 - You want the step norm tied directly to the learning-rate schedule: keep `train.optim.max_norm=fixed`. Use a float if you want an explicit cap, or `null` if you want no norm constraint.
 - Memory use is too high: lower `score_chunk_size` (for example to `128` or `256` walkers per backward chunk) or increase `gram_num_chunks` (for example from `1` to `2` or `4` parameter chunks). Keep chunks as large and few as fits in GPU memory, since tiny `score_chunk_size` values serialize `grad_logpsi` and large `gram_num_chunks` values (`16+`) add multi-GPU `all_to_all` overhead.
-- SR step time is high: set `train.optim.gram_dot_prec=F16` (or `F16_X3` when $\lambda \le 10^{-5}$) and `train.optim.wavefunction_precision=fp16_mixed`. On GPUs without full-rate FP64 Tensor Cores (such as H20), also set `train.optim.gram_solve_prec=F32_PCG`.
+- SR step time is high: set `train.optim.gram_dot_prec=F16` (or `F16_X3` when $\lambda \le 10^{-5}$), and on GPUs without full-rate FP64 Tensor Cores (such as H20), also set `train.optim.gram_solve_prec=F32_PCG`.
 
 `march_mode=var` is the default because it builds the adaptive metric from current score variance, which is usually a good general-purpose choice. Use `march_mode=diff` mainly when you specifically want the metric to track update volatility instead.
+
+## See Also
+
+- <project:index.md> for choosing between KFAC, SR, and Optax optimizers.
+- <project:../mixed-precision.md> for combining SR Gram precision with wavefunction mixed-precision modes.
