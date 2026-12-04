@@ -1,6 +1,6 @@
 # Contributing
 
-This page covers the development setup, code and docstring conventions, testing options, and local documentation preview for JaQMC.
+This page covers the development setup, workflows for coding agents, code and docstring conventions, testing options, and local documentation preview for JaQMC.
 
 ## Development Setup
 
@@ -37,6 +37,15 @@ prek run --all-files            # All pre-commit hooks
 ### VS Code Setup
 
 In VS Code, the [Ruff](https://marketplace.visualstudio.com/items?itemName=charliermarsh.ruff) and [Mypy Type Checker](https://marketplace.visualstudio.com/items?itemName=ms-python.mypy-type-checker) extensions surface lint and type issues inline. For the Mypy extension to resolve project dependencies from `.venv`, set `mypy-type-checker.importStrategy` to `fromEnvironment` in VS Code settings.
+
+(working-with-coding-agents)=
+## Working with Coding Agents
+
+Repository architecture, code style, docstring, testing, and documentation standards are also summarized in {ghsrc}`AGENTS.md` (loaded automatically by most coding agents) along with the subsystem guides in <project:index.md>. However you prefer to run your agent workflow, a few habits help produce clean, merge-ready changes without heavy review rounds.
+
+- **State your goal clearly and discuss interfaces early.** Before an agent writes a large change, spend time discussing the module placement and component interfaces with it. Pay special attention if the agent proposes modifying existing shared core modules (`workflow/`, base classes, or generic estimators and samplers) for a specific feature, and discuss whether the shared code genuinely needs a general improvement or whether the change belongs inside your feature module.
+- **Run pre-submission review in a fresh session.** An agent session that wrote the code shares the same blind spots when reviewing its own work. Start a separate, fresh agent session and use {ghsrc}`.agents/skills/jaqmc-code-review/SKILL.md` (along with a short summary of your goal) to review the branch before opening a PR or MR.
+- **Think through design choices, delegate local fixes.** When review findings touch architecture or interfaces, weigh the trade-offs and settle the design with your agent first, since structural changes often reshape downstream code. For localized logic, test, and documentation findings, you can ask your coding agent to fix them directly (and skip any suggestion that conflicts with physical invariants or makes the code harder to read).
 
 ## Code Style
 
@@ -98,12 +107,15 @@ Tests focus on observable behavior and public contracts so internal refactors do
 The documentation is built with Sphinx and MyST-NB.
 
 ```bash
-uv sync --frozen --group docs
-sphinx-autobuild docs docs/_build --watch src
+uv run --group docs sphinx-autobuild docs docs/_build --watch src
 ```
 
-`sphinx-autobuild` serves the site at `http://localhost:8000` and reloads automatically when files under `docs/` or `src/` change.
+`sphinx-autobuild` serves the site at `http://localhost:8000` and reloads automatically when files under `docs/` or `src/` change. To run the strict build check used in CI:
+
+```bash
+uv run --group docs sphinx-build -W -b html docs docs/_build/html
+```
 
 ## Pull Requests
 
-Pull requests should have focused commits and a description that explains *why* the change is needed, with all pre-commit hooks and relevant tests passing.
+Pull requests should have focused commits and a description that explains *why* the change is needed (including any deliberate design trade-offs or shared framework changes), with all pre-commit hooks and relevant tests passing.

@@ -11,7 +11,7 @@ Write custom workflows, wavefunctions, and configurable components. If you are c
 - Understand programmatic configuration and module loading → <project:configuration.md>
 - Use {mod}`jaqmc.laplacian` directly in an estimator → <project:forward-laplacian/index.md>
 - Add custom Forward Laplacian rules, extend the transform itself, or debug primitive dispatch / sparse fallback → <project:forward-laplacian/index.md>
-- Contribute changes back to the project → <project:contributing.md>
+- Contribute changes or develop with coding agents → <project:contributing.md>
 - Add or maintain a contributed workspace package → <project:../contrib/index.md>
 
 If you are starting from scratch, the usual reading order is
