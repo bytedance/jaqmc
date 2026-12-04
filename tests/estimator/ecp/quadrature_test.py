@@ -21,10 +21,12 @@ from jaqmc.estimator.ecp.quadrature import (
     ECPQuadrature,
     Icosahedron,
     Octahedron,
+    Tetrahedron,
     get_quadrature,
 )
 
 ALL_QUADRATURES = [
+    ("tetrahedron", Tetrahedron, 4),
     ("octahedron", Octahedron, 6),
     ("octahedron", Octahedron, 18),
     ("octahedron", Octahedron, 26),
@@ -34,6 +36,7 @@ ALL_QUADRATURES = [
 ]
 
 EXACT_DEGREES = {
+    ("tetrahedron", 4): 2,
     ("octahedron", 6): 3,
     ("octahedron", 18): 5,
     ("octahedron", 26): 7,
@@ -171,9 +174,9 @@ def test_rotation_sampler_has_haar_moments():
     )
 
 
-def test_random_rotation_averages_grid_orientation():
-    """A rotated octahedral grid recovers a degree-4 spherical average."""
-    quadrature = Octahedron(6)
+@pytest.mark.parametrize("quadrature", [Tetrahedron(4), Octahedron(6)])
+def test_random_rotation_averages_grid_orientation(quadrature):
+    """Rotation averaging recovers a spherical average above the design order."""
     n_samples = 65_536
     points = quadrature.sample_rotated_points(n_samples, jax.random.key(44))
     values = jnp.square(points[..., 0] * points[..., 1])
@@ -212,6 +215,8 @@ def test_get_quadrature_returns_correct_type():
 
 def test_invalid_point_counts():
     """Unsupported point counts should raise ValueError."""
+    with pytest.raises(ValueError):
+        Tetrahedron(6)
     with pytest.raises(ValueError):
         Octahedron(7)
     with pytest.raises(ValueError):

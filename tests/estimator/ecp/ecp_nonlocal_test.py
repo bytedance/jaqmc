@@ -23,13 +23,31 @@ from jax import numpy as jnp
 from jaqmc.app.molecule.data import MoleculeData
 from jaqmc.estimator.ecp.estimator import ECPEnergy
 from jaqmc.estimator.ecp.nonlocal_integral import make_nonlocal_integral
-from jaqmc.estimator.ecp.quadrature import Icosahedron, Octahedron
+from jaqmc.estimator.ecp.quadrature import (
+    ECPQuadrature,
+    Icosahedron,
+    Octahedron,
+    Tetrahedron,
+)
 from jaqmc.utils.config import parse_config
 
 
 def _constant_wf(flat_electrons):
     # Constant wavefunction: psi = 1 everywhere.
     return jnp.array(1.0), jnp.array(0.0)
+
+
+def _evaluate_single_ecp(est: ECPEnergy, data: MoleculeData) -> jnp.ndarray:
+    """Initialize and evaluate one walker, waiting for observable callbacks."""
+    est.init(data, jax.random.key(0))
+    energy = jax.jit(
+        lambda: est.evaluate_single_walker({}, data, {}, None, jax.random.key(9))[0][
+            "energy:ecp"
+        ]
+    )()
+    jax.block_until_ready(energy)
+    jax.effects_barrier()
+    return energy
 
 
 def test_nonlocal_integral_legendre_indexing():
@@ -89,6 +107,32 @@ def test_higher_channels_zero_for_constant_wf():
     np.testing.assert_allclose(float(energy), 0.0, atol=1e-5)
 
 
+def test_inactive_coincident_core_preserves_integral_derivatives():
+    """Masking a coincident core gives the same tangents as requesting one pair."""
+    integral = make_nonlocal_integral(3, Octahedron(6), tile_size=8)
+    electrons = jnp.zeros((1, 3))
+    key = jax.random.key(4)
+
+    def phase_wf(x):
+        return jnp.array(1.0), -jnp.sum(x**2)
+
+    def energy(r, **pairs):
+        atoms = jnp.zeros((1, 2, 3)).at[0, 0, 0].set(r - 1).at[0, 1, 0].set(r)
+        return integral(phase_wf, electrons, atoms, key, **pairs).sum()
+
+    def masked(r):
+        return energy(r, active_pair_mask=jnp.array([[False, True]]))
+
+    def requested(r):
+        return energy(r, pair_indices=jnp.array([1]))
+
+    radius = jnp.array(1.0)
+    expected = jax.grad(requested)(radius)
+    np.testing.assert_allclose(jax.grad(masked)(radius), expected, atol=1e-6)
+    _, tangent = jax.jit(lambda r: jax.jvp(masked, (r,), (jnp.ones_like(r),)))(radius)
+    np.testing.assert_allclose(tangent, expected, atol=1e-6)
+
+
 def test_nonlocal_integral_linear_wavefunction_oracle():
     r"""A linear wavefunction locks the P0/P1 signs and ``2l+1`` factors.
 
@@ -122,7 +166,8 @@ def test_nonlocal_integral_linear_wavefunction_oracle():
     np.testing.assert_allclose(actual, expected, atol=2e-6, rtol=2e-6)
 
 
-def test_periodic_bloch_phase_matches_unwrapped_complex_oracle():
+@pytest.mark.parametrize("complex_reference", [False, True])
+def test_periodic_bloch_phase_matches_unwrapped_complex_oracle(complex_reference):
     """PBC wrapping plus Bloch phase reproduces the unwrapped complex ratio."""
     lattice = jnp.eye(3)
     twist = jnp.array([0.25, 0.125, 0.0])
@@ -136,17 +181,171 @@ def test_periodic_bloch_phase_matches_unwrapped_complex_oracle():
         value = jnp.exp(1j * jnp.dot(electron_positions[0], wavevector))
         return value, jnp.array(0.0)
 
+    def periodic_wf(electron_positions):
+        if complex_reference:
+            return plane_wave(electron_positions)
+        return jnp.array(1.0), jnp.array(0.0)
+
+    def extended_wf(electron_positions):
+        if complex_reference:
+            return plane_wave(electron_positions)
+        phase = jnp.exp(1j * jnp.dot(jnp.floor(electron_positions[0]), wavevector))
+        return phase, jnp.array(0.0)
+
     quadrature = Icosahedron(32)
     key = jax.random.key(91)
     unwrapped = make_nonlocal_integral(4, quadrature)(
-        plane_wave, electrons, atom_positions, key
+        extended_wf, electrons, atom_positions, key
     )
     periodic = make_nonlocal_integral(4, quadrature, lattice=lattice, twist=twist)(
-        plane_wave, electrons, atom_positions, key
+        periodic_wf, electrons, atom_positions, key
     )
 
     np.testing.assert_allclose(periodic, unwrapped, atol=2e-6, rtol=2e-6)
     assert jnp.iscomplexobj(periodic)
+
+
+@pytest.mark.x64_modes
+@pytest.mark.parametrize("periodic", [False, True])
+@pytest.mark.parametrize("pair_subset", [None, [3, 0, 4, 2]])
+@pytest.mark.parametrize("tile_size", [5, 48])
+def test_mixed_rules_match_separate_integrals(periodic, pair_subset, tile_size):
+    """Packing preserves pair identity, rotations, channels and Bloch phases."""
+    electrons = jnp.array(
+        [[0.15, 0.55, 0.5], [0.8, 0.2, 0.4], [0.4, 0.7, 0.8]], dtype=jnp.float32
+    )
+    atom_positions = jnp.broadcast_to(
+        jnp.array([[-0.05, 0.5, 0.5], [0.6, 0.3, 0.2]], dtype=jnp.float32), (3, 2, 3)
+    )
+    rules = (Tetrahedron(4), Icosahedron(12))
+    rule_indices = jnp.array([[0, 1], [1, 0], [0, 0]])
+    active = jnp.array([[True, True], [False, True], [True, False]])
+    lattice = jnp.eye(3) if periodic else None
+    twist = jnp.array([0.25, 0.125, 0.0]) if periodic else None
+    key = jax.random.key(37)
+
+    def phase_wf(x):
+        return jnp.array(1.0), -0.3 * jnp.sum(x**2)
+
+    expected = jnp.zeros(
+        (3, 2, 3),
+        dtype=jnp.complex128
+        if periodic and jax.config.read("jax_enable_x64")
+        else jnp.complex64
+        if periodic
+        else rules[0].pts.dtype,
+    )
+    for i, rule in enumerate(rules):
+        values = make_nonlocal_integral(4, rule, lattice, twist)(
+            phase_wf, electrons, atom_positions, key
+        )
+        expected += jnp.where(((rule_indices == i) & active)[..., None], values, 0)
+
+    pair_indices = (
+        None if pair_subset is None else jnp.array(pair_subset, dtype=jnp.int32)
+    )
+    if pair_indices is not None:
+        expected = expected.reshape(-1, 3)[pair_indices]
+
+    with jax.debug_key_reuse(True):
+        actual = jax.jit(
+            make_nonlocal_integral(4, rules, lattice, twist, tile_size=tile_size),
+            static_argnums=0,
+        )(
+            phase_wf,
+            electrons,
+            atom_positions,
+            jax.random.key(37),
+            pair_indices=pair_indices,
+            quadrature_indices=rule_indices,
+            active_pair_mask=active,
+        )
+    np.testing.assert_allclose(actual, expected, atol=3e-6, rtol=3e-6)
+
+
+@pytest.mark.parametrize("chunk_size", [None, 2])
+@pytest.mark.parametrize("select_pairs", [False, True])
+@pytest.mark.parametrize("tile_size", [20, 24])
+def test_tiled_calls_follow_chunk_max_and_skip_empty_chunks(
+    chunk_size, select_pairs, tile_size
+):
+    """Count runtime WF slots, including inactive walkers and the reference."""
+    from jaqmc.utils.chunked_vmap import chunked_vmap
+
+    calls = []
+
+    def phase_wf(x):
+        jax.debug.callback(lambda value: calls.append(float(value)), x[0, 0])
+        return jnp.array(1.0), -0.2 * jnp.sum(x**2)
+
+    electrons = jnp.ones((5, 6, 3)) * 0.4
+    atoms = jnp.broadcast_to(jnp.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]), (6, 2, 3))
+    rules = jnp.broadcast_to(jnp.array([0, 1]), (6, 2))
+    # Active counts per walker: 0, 96, 64, 0, 0.
+    active = jnp.zeros((5, 6, 2), dtype=bool).at[1].set(True).at[2, :4].set(True)
+    integral = make_nonlocal_integral(
+        4,
+        (Tetrahedron(4), Icosahedron(12)),
+        max_points_per_electron=16,
+        tile_size=tile_size,
+    )
+
+    def single(x, mask):
+        return integral(
+            phase_wf,
+            x,
+            atoms,
+            jax.random.key(3),
+            pair_indices=jnp.array([1, 0]) if select_pairs else None,
+            quadrature_indices=rules,
+            active_pair_mask=mask,
+        )
+
+    values = jax.jit(chunked_vmap(single, chunk_size=chunk_size))(electrons, active)
+    jax.block_until_ready(values)
+    jax.effects_barrier()
+    if select_pairs:
+        # Selected active counts: 0, 16, 16, 0, 0.
+        displaced_slots = (5 if chunk_size is None else 4) * tile_size
+    else:
+        # The maximum walker consumes the full 96-point capacity, including
+        # the 16-point tail at width 20. The 64-point walker needs no tail.
+        displaced_slots = 480 if chunk_size is None else 352 if tile_size == 20 else 336
+    observed_slots = len(calls) - 5
+    assert observed_slots == displaced_slots
+    assert observed_slots < 5 * 6 * 2 * 12
+    np.testing.assert_array_equal(np.asarray(values)[[0, 3, 4]], 0)
+
+
+def test_wavefunction_receives_the_existing_rotated_grid():
+    """Preserve grid coordinates: roundoff can be amplified by a sensitive WF."""
+    electrons = jnp.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    original = np.asarray(electrons)
+    received: list[list[list[float]]] = [[], []]
+
+    def capture(x):
+        changed = np.flatnonzero(np.any(x != original, axis=1))
+        if changed.size:
+            assert changed.size == 1
+            received[changed[0]].append(x[changed[0]].tolist())
+
+    def phase_wf(x):
+        jax.debug.callback(capture, x)
+        return jnp.array(1.0), jnp.array(0.0)
+
+    quad = Icosahedron(12)
+    key = jax.random.key(37)
+    expected = jax.jit(quad.sample_rotated_points, static_argnums=0)(2, key)
+    result = jax.jit(make_nonlocal_integral(3, quad), static_argnums=0)(
+        phase_wf, electrons, jnp.zeros((2, 1, 3)), key
+    )
+    jax.block_until_ready(result)
+    jax.effects_barrier()
+    for e in range(2):
+        assert len(received[e]) == 12
+        np.testing.assert_array_equal(
+            sorted(received[e]), sorted(np.asarray(expected[e]).tolist())
+        )
 
 
 def test_ecp_wavefunction_precision_percentile_ranges():
@@ -210,4 +409,348 @@ def test_ecp_wavefunction_precision_rejects_invalid_ranges(bad_spec):
                 jnp.array(1.0),
                 jnp.array(0.0),
             ),
+        )
+
+
+@pytest.mark.x64_modes
+def test_radial_cancellation_preserves_coordinate_jvp():
+    """A zero radial energy at one radius can have a nonzero derivative."""
+    data = MoleculeData(
+        electrons=jnp.array([[1.0, 0.0, 0.0]]),
+        atoms=jnp.zeros((1, 3)),
+        charges=jnp.ones(1),
+    )
+
+    def phase_wf(params, data, *, precision=None):
+        return jnp.array(1.0), jnp.array(0.0)
+
+    # The s-channel potential is exp(-r**2) * (1 / r - 1).
+    est = ECPEnergy(
+        phase_logpsi=phase_wf,
+        atom_symbols=["Li"],
+        ecp_coefficients={
+            "Li": [
+                2,
+                [(-1, [[], [], [[0.0, 0.0]]]), (0, [[], [[1.0, 1.0]], [[1.0, -1.0]]])],
+            ]
+        },
+    )
+    est.init(data, jax.random.key(0))
+    key = jax.random.key(4)
+
+    def energy(r):
+        walker = data.merge({"electrons": data.electrons.at[0, 0].set(r)})
+        stats, _ = est.evaluate_single_walker({}, walker, {}, None, key)
+        return stats["energy:ecp"]
+
+    radius = jnp.array(1.0)
+    value, tangent = jax.jit(lambda r: jax.jvp(energy, (r,), (jnp.ones_like(r),)))(
+        radius
+    )
+    np.testing.assert_allclose(value, 0.0, atol=1e-6)
+    np.testing.assert_allclose(tangent, -np.exp(-1.0), atol=1e-6)
+
+
+def test_local_only_rules_do_not_add_wavefunction_work() -> None:
+    """A local-only element's rule cannot inflate displaced WF work."""
+    from pyscf import gto
+
+    from jaqmc.array_types import Params
+
+    symbols = ["Li", "H"]
+    coefficients = {s: gto.basis.load_ecp("ccecp", s) for s in symbols}
+    assert [channel for channel, _ in coefficients["H"][1]] == [-1]
+    data = MoleculeData(
+        electrons=jnp.array([[0.4, 0.2, 0.3], [0.9, 0.2, 0.3]]),
+        atoms=jnp.array([[0.0, 0.0, 0.0], [3.0, 0.0, 0.0]]),
+        charges=jnp.ones(2),
+    )
+    energies = []
+    four_points = ECPQuadrature.tetrahedron_4
+    for spec in (
+        four_points,
+        {"Li": four_points},
+        {"Li": four_points, "H": ECPQuadrature.octahedron_50},
+    ):
+        calls: list[float] = []
+
+        def phase_logpsi(
+            params: Params, data: MoleculeData, *, precision: str | None = None
+        ) -> tuple[jnp.ndarray, jnp.ndarray]:
+            jax.debug.callback(lambda x: calls.append(float(x)), data.electrons[0, 0])
+            return jnp.array(1.0), -jnp.sum(
+                jnp.array([0.1, 0.2, 0.3]) * data.electrons**2
+            )
+
+        est = ECPEnergy(
+            phase_logpsi=phase_logpsi,
+            ecp_coefficients=coefficients,
+            atom_symbols=symbols,
+            quadrature_id=spec,
+        )
+        energy = _evaluate_single_ecp(est, data)
+        # One nonlocal core per electron, four points, plus one reference.
+        assert len(calls) == 4 * data.electrons.shape[0] + 1
+        energies.append(float(energy))
+    np.testing.assert_allclose(energies, energies[0], rtol=2e-6, atol=2e-6)
+
+
+@pytest.mark.parametrize(
+    ("rule_elements", "error"),
+    [
+        ([], "missing rules for nonlocal ECP elements: Li"),
+        (["Li", "H"], "without ECP in this system: H"),
+        (["Li", "C"], "without ECP in this system: C"),
+    ],
+)
+def test_element_rules_validate_system_elements(
+    rule_elements: list[str], error: str
+) -> None:
+    """Mappings cover present nonlocal elements and exclude unused rules."""
+    from pyscf import gto
+
+    data = MoleculeData(
+        electrons=jnp.array([[0.2, 0.0, 0.0]]),
+        atoms=jnp.array([[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]]),
+        charges=jnp.ones(2),
+    )
+    est = ECPEnergy(
+        atom_symbols=["Li", "H"],
+        ecp_coefficients={s: gto.basis.load_ecp("ccecp", s) for s in ("Li", "C")},
+        quadrature_id=dict.fromkeys(rule_elements, ECPQuadrature.tetrahedron_4),
+    )
+    with pytest.raises(ValueError, match=error):
+        est.init(data, jax.random.key(0))
+
+
+@pytest.mark.parametrize(
+    ("symbols", "max_core", "precision", "expected_energy", "expected_calls"),
+    [
+        (["H", "Li"], 0, None, 7.0, 0),
+        (["H", "Li"], 0, {"default": (0.0, 1.0)}, 7.0, 0),
+        (["H", "Li"], 1, None, 10.0, 5),
+        (["H", "Li"], 1, {"default": (0.0, 1.0)}, 10.0, 5),
+        (["H", "Li"], 2, None, 10.0, 5),
+        (["H", "Li"], 2, {"default": (0.0, 0.5)}, 7.0, 0),
+        (["H"], 2, None, 5.0, 0),
+        (["H"], 2, {"default": (0.0, 1.0)}, 5.0, 0),
+    ],
+)
+def test_local_only_ecp_does_not_consume_nonlocal_slots(
+    symbols: list[str],
+    max_core: int,
+    precision: str | dict[str, tuple[float, float]] | None,
+    expected_energy: float,
+    expected_calls: int,
+) -> None:
+    """Local terms include all cores; selection and tiers use only nonlocal cores."""
+    from jaqmc.array_types import Params
+
+    coefficients = {
+        "H": [0, [(-1, [[], [], [[0.0, 5.0]]])]],
+        "Li": [2, [(-1, [[], [], [[0.0, 2.0]]]), (0, [[], [], [[0.0, 3.0]]])]],
+    }
+    calls: list[float] = []
+
+    def phase_logpsi(
+        params: Params, data: MoleculeData, *, precision: str | None = None
+    ) -> tuple[jnp.ndarray, jnp.ndarray]:
+        jax.debug.callback(lambda x: calls.append(float(x)), data.electrons[0, 0])
+        return jnp.array(1.0), jnp.array(0.0)
+
+    data = MoleculeData(
+        electrons=jnp.array([[0.2, 0.0, 0.0]]),
+        atoms=jnp.array([[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]])[: len(symbols)],
+        charges=jnp.ones(len(symbols)),
+    )
+    est = ECPEnergy(
+        phase_logpsi=phase_logpsi,
+        ecp_coefficients={s: coefficients[s] for s in symbols},
+        atom_symbols=symbols,
+        max_core=max_core,
+        quadrature_id={"Li": ECPQuadrature.tetrahedron_4} if "Li" in symbols else {},
+        wavefunction_precision=precision,
+    )
+    energy = _evaluate_single_ecp(est, data)
+    np.testing.assert_allclose(energy, expected_energy, rtol=2e-6, atol=2e-6)
+    assert len(calls) == expected_calls
+
+
+@pytest.mark.parametrize("periodic", [False, True])
+def test_element_rules_select_nearest_nonlocal_cores(periodic):
+    """Nearest Fe/C and C/C pairs have analytic energies and distinct grid sizes."""
+    calls = []
+
+    def phase_wf(params, data, *, precision=None):
+        jax.debug.callback(lambda x: calls.append(float(x)), data.electrons[0, 0])
+        return jnp.array(1.0), jnp.array(0.0)
+
+    data = MoleculeData(
+        electrons=jnp.array([[0.4, 0.2, 0.3], [1.8, 2.8, 0.2]]),
+        atoms=jnp.array(
+            [[0.3, 0.2, 0.0], [0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 3.0, 0.0]]
+        ),
+        charges=jnp.ones(4),
+    )
+    est = ECPEnergy(
+        phase_logpsi=phase_wf,
+        atom_symbols=["H", "Fe", "C", "C"],
+        ecp_coefficients={
+            "H": [0, [(-1, [[], [], [[0.0, 3.0]]])]],
+            "Fe": [0, [(-1, [[], [], [[0.0, 1.0]]]), (0, [[], [], [[0.0, 3.0]]])]],
+            "C": [0, [(-1, [[], [], [[0.0, 2.0]]]), (0, [[], [], [[0.0, 5.0]]])]],
+        },
+        quadrature_id={
+            "Fe": ECPQuadrature.icosahedron_12,
+            "C": ECPQuadrature.tetrahedron_4,
+        },
+        lattice=8 * jnp.eye(3) if periodic else None,
+    )
+    energy = _evaluate_single_ecp(est, data)
+    # Local energy includes H and all three nonlocal cores for both electrons.
+    np.testing.assert_allclose(
+        energy, 2 * (3 + 1 + 2 + 2) + (3 + 5) + (5 + 5), rtol=2e-6, atol=2e-6
+    )
+    assert len(calls) == 1 + (12 + 4) + (4 + 4)
+
+
+@pytest.mark.parametrize(
+    "precision",
+    [None, "fp16_mixed", {"default": (0.0, 0.5), "fp16_mixed": (0.5, 0.75)}],
+)
+def test_element_rules_sharded_matches_single_walker(precision):
+    """Batching and sharding preserve single-walker results with matching RNGs."""
+    from jaqmc.data import BatchedData
+    from jaqmc.utils import parallel_jax
+
+    atoms = jnp.array([[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 3.0, 0.0]])
+    symbols = ["Fe", "C", "C"]
+    local = {"Fe": 1.5, "C": 0.7}
+    nonlocal_coef = {"Fe": 2.1, "C": 1.3}
+    coefficients = {
+        s: [
+            0,
+            [
+                (-1, [[], [], [[0.3, local[s]]]]),
+                (0, [[], [], [[0.7, nonlocal_coef[s]]]]),
+            ],
+        ]
+        for s in local
+    }
+    x = jnp.array(
+        [
+            [[0.4, 0.2, 0.3], [1.7, 0.3, 0.2]],
+            [[0.2, 2.5, 0.1], [0.5, 1.8, 0.3]],
+            [[1.8, 0.1, 0.2], [0.1, 2.8, 0.2]],
+        ]
+    )
+    x = jnp.tile(x, (jax.device_count(), 1, 1))
+    data = MoleculeData(electrons=x[0], atoms=atoms, charges=jnp.ones(3))
+    decay = jnp.array([0.2, 0.3, 0.4])
+
+    def phase_wf(params, data, *, precision=None):
+        scale = 1.3 if precision == "fp16_mixed" else 1.0
+        return jnp.array(1.0), -scale * jnp.sum(decay * data.electrons**2)
+
+    est = ECPEnergy(
+        phase_logpsi=phase_wf,
+        atom_symbols=symbols,
+        ecp_coefficients=coefficients,
+        quadrature_id={
+            "C": ECPQuadrature.tetrahedron_4,
+            "Fe": ECPQuadrature.icosahedron_12,
+        },
+        vmap_chunk_size=2,
+        wavefunction_precision=precision,
+    )
+    est.init(data, jax.random.key(0))
+
+    def evaluate(x):
+        return est.evaluate_batch_walkers(
+            {},
+            BatchedData(data.merge({"electrons": x}), ["electrons"]),
+            {},
+            None,
+            jax.random.key(9),
+        )[0]["energy:ecp"]
+
+    x = jax.device_put(x, parallel_jax.make_sharding(parallel_jax.DATA_PARTITION))
+    actual = parallel_jax.jit_sharded(
+        evaluate,
+        in_specs=(parallel_jax.DATA_PARTITION,),
+        out_specs=parallel_jax.DATA_PARTITION,
+        check_vma=True,
+    )(x)
+    keys = list(jax.random.split(jax.random.key(9), 3)) * jax.device_count()
+    single = jax.jit(
+        lambda walker, key: est.evaluate_single_walker(
+            {}, data.merge({"electrons": walker}), {}, None, key
+        )[0]["energy:ecp"]
+    )
+    expected = jnp.stack(
+        [single(walker, key) for walker, key in zip(np.asarray(x), keys)]
+    )
+    np.testing.assert_allclose(actual, expected, atol=3e-6, rtol=3e-6)
+
+
+def test_empty_pair_subset_skips_wavefunction() -> None:
+    """An empty request has the requested shape and never evaluates the WF."""
+
+    def unused_wf(x: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
+        raise AssertionError("empty pair subset evaluated the wavefunction")
+
+    integral = make_nonlocal_integral(4, Tetrahedron(4))
+    result = jax.jit(integral, static_argnums=0)(
+        unused_wf,
+        jnp.ones((2, 3)),
+        jnp.zeros((2, 1, 3)),
+        jax.random.key(0),
+        pair_indices=jnp.array([], dtype=jnp.int32),
+    )
+    assert result.shape == (0, 3)
+
+
+def test_mixed_rule_default_tiles_respect_static_capacity() -> None:
+    """A short final tile cannot turn 32 active mixed-rule points into 48 slots."""
+    from jaqmc.array_types import Params
+
+    calls: list[float] = []
+
+    def phase_logpsi(
+        params: Params, data: MoleculeData, *, precision: str | None = None
+    ) -> tuple[jnp.ndarray, jnp.ndarray]:
+        jax.debug.callback(lambda x: calls.append(float(x)), data.electrons[0, 0])
+        return jnp.array(1.0), jnp.array(0.0)
+
+    data = MoleculeData(
+        electrons=jnp.array([[0.4, 0.2, 0.3], [1.6, 0.3, 0.2]]),
+        atoms=jnp.array([[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]]),
+        charges=jnp.ones(2),
+    )
+    est = ECPEnergy(
+        phase_logpsi=phase_logpsi,
+        atom_symbols=["Fe", "C"],
+        ecp_coefficients={
+            s: [0, [(-1, [[], [], [[0.0, 0.0]]]), (0, [[], [], [[0.0, 1.0]]])]]
+            for s in ("Fe", "C")
+        },
+        quadrature_id={
+            "Fe": ECPQuadrature.icosahedron_12,
+            "C": ECPQuadrature.tetrahedron_4,
+        },
+    )
+    energy = _evaluate_single_ecp(est, data)
+    np.testing.assert_allclose(energy, 4.0, rtol=2e-6, atol=2e-6)
+    assert len(calls) == 1 + 2 * (12 + 4)
+
+
+@pytest.mark.parametrize(
+    ("tile_size", "max_points"), [(0, None), (None, 0), (None, -1)]
+)
+def test_nonlocal_integral_rejects_nonpositive_sizes(
+    tile_size: int | None, max_points: int | None
+) -> None:
+    with pytest.raises(ValueError, match="positive"):
+        make_nonlocal_integral(
+            2, Tetrahedron(4), tile_size=tile_size, max_points_per_electron=max_points
         )

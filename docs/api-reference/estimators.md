@@ -60,6 +60,7 @@ API reference for built-in estimators. For background, formulas, and configurati
 
 | `ECPQuadrature` value | Integration points |
 |---|---:|
+| `tetrahedron_4` | 4 |
 | `octahedron_6` | 6 |
 | `octahedron_18` | 18 |
 | `octahedron_26` | 26 |

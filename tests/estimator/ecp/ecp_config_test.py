@@ -3,7 +3,10 @@
 
 """Tests for ECP configuration utilities and solid config factories."""
 
+from collections.abc import Mapping
+
 import pytest
+import yaml
 
 from jaqmc.utils.atomic import core_electrons_by_pp
 
@@ -97,3 +100,87 @@ class TestTwoAtomChain:
         assert cfg.atoms[1].charge == 1
         assert cfg.electron_spins == (1, 1)
         assert sorted(cfg.ecp_coefficients) == ["Li"]
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        ({}, "icosahedron_12"),
+        ({"quadrature_id": "tetrahedron_4"}, "tetrahedron_4"),
+        (
+            {"quadrature_id": {"C": "tetrahedron_4", "Li": "icosahedron_12"}},
+            {"C": "tetrahedron_4", "Li": "icosahedron_12"},
+        ),
+    ],
+)
+def test_quadrature_config_roundtrip(config, expected):
+    """Scalar and element rules resolve to readable, reusable YAML values."""
+    from jaqmc.estimator.ecp import ECPEnergy, ECPQuadrature
+    from jaqmc.utils.config import config_to_yaml, parse_config
+
+    ecp = parse_config(ECPEnergy, config)
+    snapshot = yaml.safe_load(config_to_yaml(ecp))
+    assert snapshot["quadrature_id"] == expected
+    restored = parse_config(ECPEnergy, snapshot).quadrature_id
+    if isinstance(expected, dict):
+        assert isinstance(restored, Mapping)
+        assert restored.keys() == expected.keys()
+        assert all(
+            restored[symbol] is ECPQuadrature(rule) for symbol, rule in expected.items()
+        )
+    else:
+        assert restored is ECPQuadrature(expected)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        None,
+        4,
+        "4",
+        "invalid",
+        {"C": 4},
+        {"C": None},
+        {"InvalidEl": "tetrahedron_4"},
+        {"default": "icosahedron_12"},
+    ],
+)
+def test_quadrature_config_rejects_invalid_rules(raw):
+    from jaqmc.estimator.ecp import ECPEnergy
+    from jaqmc.utils.config import parse_config
+
+    with pytest.raises(ValueError):
+        parse_config(ECPEnergy, {"quadrature_id": raw})
+
+
+@pytest.mark.parametrize("app", ["molecule", "solid"])
+@pytest.mark.parametrize(
+    ("pp", "rules", "error"),
+    [
+        ("ccecp", {}, "missing rules for nonlocal ECP elements: Fe"),
+        ("ph", {"Fe": "tetrahedron_4"}, "without ECP in this system: Fe"),
+        (None, {"Fe": "tetrahedron_4"}, "without ECP in this system: Fe"),
+    ],
+)
+def test_quadrature_mapping_rejected_during_workflow_config(app, pp, rules, error):
+    """System-specific errors surface even for an automatically disabled ECP."""
+    from jaqmc.app.molecule.workflow import MoleculeTrainWorkflow
+    from jaqmc.app.solid.workflow import SolidTrainWorkflow
+
+    workflow = SolidTrainWorkflow if app == "solid" else MoleculeTrainWorkflow
+    if app == "solid":
+        system = {
+            "atoms": [{"symbol": "Fe", "frac_coords": [0, 0, 0]}],
+            "lattice": {"a": [6, 0, 0], "b": [0, 6, 0], "c": [0, 0, 6]},
+            "pp": pp,
+        }
+    else:
+        system = {"atoms": [{"symbol": "Fe", "coords": [0, 0, 0]}], "pp": pp}
+
+    with pytest.raises(ValueError, match=error):
+        workflow.from_config(
+            {
+                "system": system,
+                "estimators": {"energy": {"ecp": {"quadrature_id": rules}}},
+            }
+        )

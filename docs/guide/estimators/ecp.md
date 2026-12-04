@@ -36,12 +36,44 @@ where $r = |\mathbf{r} - \mathbf{R}|$ is the electron-atom distance, $\mathbf{r}
 
 ## Computational details
 
-**Nearest-core optimization.** For each electron, only the `max_core` nearest ECP atoms are considered for the nonlocal integral. This limits cost when many ECP atoms are present.
+**Spherical quadrature rules.** `quadrature_id` accepts a global rule or a
+mapping from element symbols to rules. For a system with nonlocal ECP
+channels on C and Cl:
 
-**Spherical quadrature rule.** `quadrature_id` accepts `octahedron_6`,
-`octahedron_18`, `octahedron_26`, `octahedron_50`, `icosahedron_12`, or
-`icosahedron_32`. The suffix is the number of integration points. Omitting the
-option, or setting it to `null`, uses `icosahedron_12`.
+```yaml
+estimators:
+  energy:
+    ecp:
+      max_core: 2
+      quadrature_id:
+        C: tetrahedron_4
+        Cl: octahedron_6
+```
+
+Supported rules are `tetrahedron_4`, `octahedron_6`, `octahedron_18`,
+`octahedron_26`, `octahedron_50`, `icosahedron_12`, and `icosahedron_32`.
+The suffix gives the point count. Omit `quadrature_id` for the global
+`icosahedron_12` default. A mapping must list every element with nonlocal ECP
+channels in the current system. Elements with a local-only ECP can be omitted
+or listed with a rule that has no effect. Every listed element must use a
+PySCF ECP in the current system. Workflows validate the mapping when resolving
+the configuration. To use the same rule for all elements,
+specify it as a single value, such as `quadrature_id: octahedron_6`.
+
+Fewer points reduce wavefunction evaluations and can increase angular sampling noise.
+
+**Nearest-core selection and batching.** Each electron selects the `max_core`
+nearest atoms with nonlocal ECP channels across all elements together, with a
+default of two. Local-only ECP atoms do not consume these slots. The local
+potential still includes every ECP atom. The estimator skips zero contributions
+when each nonlocal radial term has a zero coefficient or its Gaussian factor
+underflows to zero in working precision. Pairs whose radial terms cancel can
+still contribute to coordinate derivatives and remain active.
+
+The estimator packs active integration points and automatically evaluates
+displaced configurations in tiles. A final tile can be shortened to fit the
+static point capacity. For walker batching with `vmap_chunk_size`, see
+<project:#recipe-fit-larger-runs-in-memory>.
 
 **PBC support.** When lattice vectors are provided, electron-atom distances use minimum-image convention, and displaced electrons are wrapped back into the cell with the appropriate Bloch phase (twist angle).
 
@@ -51,7 +83,7 @@ option, or setting it to `null`, uses `icosahedron_12`.
 Each nonlocal channel evaluates the wavefunction at every quadrature point for every considered $(e, \text{core})$ pair. When the active wavefunction supports reduced-precision modes (see <project:../mixed-precision.md>), `estimators.energy.ecp.wavefunction_precision` can accelerate these evaluations in two ways:
 
 - **Single mode**: A mode string such as `fp16_mixed` evaluates all nonlocal quadrature points in that mode (`null` inherits `wf.precision`).
-- **Rank-fraction tier mapping**: A mapping of `{mode: [low, high]}` with $0 \le \text{low} < \text{high} \le 1$ sorts the $N_{\text{elec}} \times \text{max\_core}$ electron-core pairs in descending order of nonlocal radial magnitude $\max_{l \ge 0} |V_l(r)|$ (from strongest at `0.0` to weakest at `1.0`) and assigns each non-overlapping rank-fraction slice to the specified mode. The key `default` inherits `wf.precision`:
+- **Rank-fraction tier mapping**: A mapping of `{mode: [low, high]}` with $0 \le \text{low} < \text{high} \le 1$ sorts the selected nonlocal electron-core pairs in descending order of nonlocal radial magnitude $\max_{l \ge 0} |V_l(r)|$ (from strongest at `0.0` to weakest at `1.0`) and assigns each non-overlapping rank-fraction slice to the specified mode. The key `default` inherits `wf.precision`:
 
   ```yaml
   estimators:
