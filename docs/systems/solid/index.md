@@ -38,13 +38,14 @@ training, while the atoms remain specified as fractional coordinates. The
 shortcut modules described later accept their own `unit` field and convert
 internally.
 
-For arbitrary solids, the config describes the primitive-cell nuclei plus the
+For arbitrary solids, the config describes the primitive-cell nuclei and
 electronic constraints. JaQMC resolves each atom's effective charge from its
-element symbol and optional `system.pp`, then derives the primitive-cell
-spin-up and spin-down electron counts from the resolved explicit electron count
-plus `system.s_z`. For a charged primitive cell, set `system.total_charge`, then
-set `atoms[*].initialization.local_charge` on the relevant atoms so that the
-values sum to `system.total_charge`. Omitted `local_charge` values are zero.
+element symbol and optional `system.pp`, then derives the spin-up and
+spin-down electron counts from the resolved explicit electron count plus
+`system.s_z` (see [Supercell Expansion](#supercell-expansion) when using a
+supercell). For a charged primitive cell, set `system.total_charge`, then set
+`atoms[*].initialization.local_charge` on the relevant atoms so that the values
+sum to `system.total_charge`. Omitted `local_charge` values are zero.
 
 For example, save the following LiH primitive cell in angstrom as
 `lih_solid.yml`:
@@ -63,6 +64,12 @@ system:
       frac_coords: [0.5, 0.5, 0.5]
   s_z: 0                      # singlet
 ```
+
+This LiH example is neutral and all-electron, so JaQMC resolves four explicit
+electrons in the primitive cell and assigns two spin-up and two spin-down
+electrons from `s_z: 0`. When `system.pp` selects a pseudopotential (an ECP or
+`"ph"`), it changes the resolved per-atom charges and therefore the derived
+explicit electron count automatically.
 
 You can also specify `system.lattice` with cell parameters instead of direct
 vectors:
@@ -86,14 +93,6 @@ system:
 `LatticeParameters` is the default, so a later YAML file or CLI override can
 also adjust individual cell lengths or angles without repeating the remaining
 parameters.
-
-The LiH example above is neutral and all-electron, so JaQMC resolves four explicit
-electrons in the primitive cell and assigns two spin-up and two spin-down
-electrons from `s_z: 0`. When `system.pp` selects a pseudopotential (an ECP or
-`"ph"`), it changes the resolved per-atom charges and therefore the derived
-explicit electron count automatically. If you later expand to a supercell, JaQMC
-multiplies these primitive-cell electron counts by the number of primitive cells
-in the supercell.
 
 Then run training:
 
@@ -122,10 +121,10 @@ that generate the underlying configuration for you.
 ### Rock Salt
 
 For FCC rock-salt structures such as LiH or NaCl, `system.module=rock_salt` is
-a shortcut. You provide the species and lattice constant, and JaQMC builds the
-primitive cell and derives the corresponding primitive-cell electron counts
-automatically. It uses all-electron charges by default, and switches to valence
-charges when `system.pp` selects an ECP or `"ph"`.
+a shortcut. You provide the species, lattice constant, and optional `s_z`, and
+JaQMC builds the primitive cell and derives the electron counts automatically.
+It uses all-electron charges by default, and switches to valence charges when
+`system.pp` selects an ECP or `"ph"`.
 
 ```yaml
 system:
@@ -134,6 +133,7 @@ system:
   symbol_b: H
   lattice_constant: 4.0     # in angstrom by default
   unit: angstrom            # or "bohr"
+  s_z: 0                    # spin projection per primitive cell
   # supercell: [2, 2, 2]    # Optional diagonal supercell shorthand
 ```
 
@@ -146,9 +146,9 @@ jaqmc solid train --yml rock_salt.yml workflow.save_path=./runs/rock_salt
 ### Two-Atom Chain
 
 For simple one-dimensional test systems, `system.module=two_atom_chain` is a
-shortcut. You provide the element, bond length, and optional `s_z` for the
-simulated electrons. JaQMC builds a primitive cell with two atoms along the
-chain direction and derives the resulting primitive-cell spin counts.
+shortcut. You provide the element, bond length, and optional `s_z`. JaQMC
+builds a primitive cell with two atoms along the chain direction and derives
+the resulting spin counts.
 
 ```yaml
 system:
@@ -156,7 +156,7 @@ system:
   symbol: H                  # Atomic symbol (both atoms are the same element)
   bond_length: 1.8           # Distance between atoms along the chain
   unit: bohr                 # or "angstrom"
-  s_z: 0                     # singlet
+  s_z: 0                     # spin projection per primitive cell
   # supercell: 4             # Optional repetition along the chain direction
 ```
 
@@ -207,15 +207,28 @@ For non-default bases, other ECP families, or Quantum ESPRESSO
 The `supercell_matrix` field expands the primitive cell into a larger
 simulation cell: $\mathbf{A}_\text{super} = S \cdot \mathbf{A}_\text{prim}$,
 where $S$ is a $3 \times 3$ integer matrix. The number of primitive cells in
-the supercell is $|\det(S)|$, and all quantities such as electrons, atoms, and
-k-points scale accordingly.
+the supercell is $\text{scale} = |\det(S)|$, and quantities such as atoms,
+electrons, net charge, spin projection, and k-points scale accordingly.
 
 For example, adding `supercell_matrix: [[2,0,0],[0,2,0],[0,0,2]]` to the LiH
 crystal above creates a $2 \times 2 \times 2$ supercell with 8 primitive cells
 and 8 times the electrons. Diagonal matrices expand along each lattice
-direction independently; non-diagonal matrices allow more general
+direction independently, while non-diagonal matrices allow more general
 transformations, such as converting an FCC primitive cell to a conventional
 cubic cell.
+
+Because `system.s_z` is defined per primitive cell, the supercell spin
+projection is $\text{scale} \cdot s_z$, and JaQMC validates spin counts across
+the full supercell ($2 \cdot \text{scale} \cdot s_z$ must be an integer with
+the same parity as the supercell electron count). An odd-electron primitive
+cell (such as BCC Li or a one-atom H cell) can therefore be simulated
+unpolarized with `s_z: 0` whenever $\text{scale}$ is even. To target a
+specific supercell spin projection, divide it by $\text{scale}$:
+floating-point fields accept unquoted rational fractions directly in YAML and
+CLI overrides (for example, `s_z: 1/6` or `system.s_z=1/6` for one unpaired
+electron in a 3-cell supercell). When preparing a Quantum ESPRESSO reference
+for a supercell with fractional spin counts per primitive cell, enable
+[smearing](reference.md#smearing-and-metallic-references).
 
 Larger supercells reduce finite-size errors but increase computational cost,
 because wavefunction evaluation scales cubically with electron count. For

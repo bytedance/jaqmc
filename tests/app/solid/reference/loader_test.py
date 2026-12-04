@@ -25,9 +25,7 @@ def test_load_validates_the_configured_solid(tmp_path, caplog):
     )
     reference.save(path)
 
-    assert load_reference(path, system).nspins == tuple(
-        value * system.scale for value in system.electron_spins
-    )
+    assert load_reference(path, system).nspins == system.electron_spins
     assert "Reference atoms" in caplog.text
 
     with pytest.raises(ValueError, match="k-points"):

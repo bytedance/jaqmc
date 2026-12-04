@@ -27,8 +27,9 @@ class TwoAtomChainBuilder:
         unit: Length unit for ``bond_length``.
         supercell: Repetition factor along the chain direction.
         vacuum_separation: Transverse cell size in Bohr along y and z.
-        s_z: Total spin along the z direction of the explicit primitive-cell
-            electrons.
+        s_z: Spin along the z direction per primitive cell for the explicitly
+            simulated electrons. Across the supercell, ``(n_alpha - n_beta) / 2``
+            is ``s_z * supercell``.
         pp: Pseudopotential specification. Can be ``None`` (all-electron),
             a string (e.g., ``"ccecp"``), or a per-element mapping
             (e.g., ``{"H": "ccecp"}``).

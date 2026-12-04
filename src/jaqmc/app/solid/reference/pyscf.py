@@ -59,7 +59,7 @@ def _solver_data(system: SolidConfig, solver: SolidPySCFSolverConfig) -> dict[st
         ],
         "lattice": system.lattice_vectors,
         "kpoints": _kpoints(system),
-        "total_charge": system.total_charge,
+        "total_charge": system.total_charge * system.scale,
         "spin": system.spin_imbalance,
         "basis": resolve_pyscf_basis(system.atoms, solver.basis),
         "ecp": pseudopotentials.ecp,
@@ -236,10 +236,16 @@ def convert_checkpoint(
     else:
         alpha_coeffs_by_k = coeff
         beta_coeffs_by_k = coeff
+    tot_nelec = cell.tot_electrons(nk)
+    if abs(cell.spin) > tot_nelec or (tot_nelec + cell.spin) % 2 != 0:
+        raise ValueError(
+            f"Incompatible PySCF checkpoint spin={cell.spin} for "
+            f"{tot_nelec} electrons across {nk} k-points."
+        )
     alpha_masks, beta_masks = occupied_orbital_masks(
         occ_array,
         unrestricted=unrestricted,
-        nelec=(nk * cell.nelec[0], nk * cell.nelec[1]),
+        nelec=((tot_nelec + cell.spin) // 2, (tot_nelec - cell.spin) // 2),
     )
     alpha_blocks: list[np.ndarray] = []
     beta_blocks: list[np.ndarray] = []

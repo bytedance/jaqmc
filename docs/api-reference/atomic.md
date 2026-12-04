@@ -1,27 +1,26 @@
 # Atomic data
 
-Reference for JaQMC's shared atomic-system APIs, from `Element` and `Atom`
-through `AtomicSystemConfig`, orbital helpers, electron initialization,
-and pretraining utilities.
+Reference for JaQMC's shared atomic-system APIs (`Element`, `Atom`,
+`AtomicSystemConfig`, orbital helpers, electron initialization, and pretraining
+utilities) and the molecule and solid config schemas built on top of them.
 
 ## Elements and atoms
 
-JaQMC builds molecule and solid atomic systems from four core types.
-{class}`~jaqmc.utils.atomic.elements.Element` stores periodic-table metadata
-such as atomic number and neutral-atom `unpaired_electron` defaults.
-{class}`~jaqmc.utils.atomic.atom.Atom` stores one resolved atom with Cartesian
-coordinates and an effective charge.
+JaQMC builds molecule and solid atomic systems from four shared types in
+`jaqmc.utils.atomic`:
 
-{class}`~jaqmc.utils.atomic.atomic_system.AtomicSystemConfig` combines those
-atoms with system-wide charge and spin settings. Its main fields are `pp`
-(which pseudopotential treatment, if any, is used when resolving explicit
-electron counts), `total_charge` (the net charge applied during that electron
-counting), and `s_z` (the total spin projection used when splitting the
-explicitly simulated electrons into spin-up and spin-down counts). From those
-inputs, JaQMC derives values such as `electron_spins`.
+- {class}`~jaqmc.utils.atomic.elements.Element` stores periodic-table metadata
+  such as atomic number and neutral-atom `unpaired_electron` defaults.
+- {class}`~jaqmc.utils.atomic.atom.Atom` stores one resolved atom with Cartesian
+  coordinates and an effective charge.
+- {class}`~jaqmc.utils.atomic.atomic_system.AtomicSystemConfig` combines those
+  atoms with shared pseudopotential, charge, and initialization settings.
+- {class}`~jaqmc.utils.atomic.atomic_system.AtomInitialization` stores optional
+  per-atom hints used only when seeding initial electron positions.
 
-{class}`~jaqmc.utils.atomic.atomic_system.AtomInitialization` stores optional
-per-atom hints used only when seeding initial electron positions.
+System-specific subclasses ({class}`~jaqmc.app.molecule.config.base.MoleculeConfig`
+and {class}`~jaqmc.app.solid.config.base.SolidConfig`, documented in the next
+section) add `s_z` and geometry fields to derive `electron_spins`.
 
 For worked examples of `pp`, `total_charge`, `s_z`, and the resulting electron
 counts, see the molecule overview (<project:../systems/molecule/index.md>) and
@@ -41,18 +40,19 @@ the solid overview (<project:../systems/solid/index.md>).
    :members:
 ```
 
-## System-specific atom config schemas
+## System-specific config schemas
 
-The shared atomic layer does not define a generic YAML `AtomConfig`. Concrete
-atom-entry schemas live in the molecule and solid config layers on top of
-{class}`~jaqmc.utils.atomic.atomic_system.AtomicSystemConfig`.
+Concrete system and atom-entry schemas live in the molecule and solid config
+layers on top of {class}`~jaqmc.utils.atomic.atomic_system.AtomicSystemConfig`.
+For config keys, defaults, and full workflow usage, see the molecule
+configuration reference (<project:../systems/molecule/train.md>) and the solid
+configuration reference (<project:../systems/solid/train.md>).
 
-This section documents those entry types. For config keys, defaults, and full
-workflow usage, see the molecule configuration reference
-(<project:../systems/molecule/train.md>) and the solid configuration reference
-(<project:../systems/solid/train.md>).
-
-Use {class}`~jaqmc.app.molecule.config.base.AtomConfig` for molecules with
+Both {class}`~jaqmc.app.molecule.config.base.MoleculeConfig` and
+{class}`~jaqmc.app.solid.config.base.SolidConfig` accept their atom list under
+the YAML key `atoms` (stored on `atom_configs`) and expose the resolved
+Cartesian {class}`~jaqmc.utils.atomic.atom.Atom` objects via `.atoms`. Use
+{class}`~jaqmc.app.molecule.config.base.AtomConfig` for molecules with
 Cartesian coordinates in the enclosing system unit, and
 {class}`~jaqmc.app.solid.config.base.SolidAtomConfig` for solids with
 primitive-cell fractional coordinates alongside
@@ -60,8 +60,16 @@ primitive-cell fractional coordinates alongside
 {class}`~jaqmc.app.solid.config.base.LatticeParameters`.
 
 ```{eval-rst}
+.. autoclass:: jaqmc.app.molecule.config.base.MoleculeConfig
+   :members:
+   :exclude-members: atom_configs, atoms
+
 .. autoclass:: jaqmc.app.molecule.config.base.AtomConfig
    :members:
+
+.. autoclass:: jaqmc.app.solid.config.base.SolidConfig
+   :members:
+   :exclude-members: atom_configs, atoms
 
 .. autoclass:: jaqmc.app.solid.config.base.SolidAtomConfig
    :members:

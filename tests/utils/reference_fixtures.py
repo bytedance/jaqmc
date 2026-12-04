@@ -39,8 +39,7 @@ def write_molecule_pyscf_reference(
 
 def make_dummy_solid_reference(system: SolidConfig) -> PlaneWaveSolidReference:
     """Create a geometry-matching dummy solid reference for tests."""
-    n_alpha = system.electron_spins[0] * system.scale
-    n_beta = system.electron_spins[1] * system.scale
+    n_alpha, n_beta = system.electron_spins
     kpoints = np.asarray(
         get_primitive_kpts_for_supercell(
             jnp.asarray(system.supercell_matrix),

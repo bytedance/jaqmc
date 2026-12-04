@@ -170,21 +170,46 @@ train.run.iteration
 CLI override syntax has no spaces around `=`: `key=value`, not `key = value`.
 ```
 
-### Spin/Electron Count Parity Error
+### Invalid Spin or Electron Count Mismatch
 
 **Symptom:**
 
 ```text
 ValueError: Impossible s_z=... for N electrons.
+ValueError: Impossible s_z=... (scale=...) for N electrons.
+ValueError: s_z must be a half integer. Got ....
+ValueError: s_z * scale must be a half integer (scale=...). Got s_z=....
 ```
 
-**Cause:** `system.s_z` must be compatible with the total electron count. In
-practice, `2 * s_z` must have the same parity as the total number of explicit
-electrons. For example, a 10-electron system cannot have `s_z=0.5`.
+**Cause:** `system.s_z` must be compatible with the total electron count `N` in
+the simulated system (for example, a 10-electron system cannot have a total spin
+projection of `0.5`):
 
-**Fix:** count the total explicit electrons (accounting for any `total_charge`
-or pseudopotentials) and choose a compatible `s_z`: `0` for a singlet, `1` for
-a triplet, and so on.
+- **Molecules:** `2 * s_z` must be an integer with `abs(2 * s_z) <= N` and the
+  same parity as `N`.
+- **Solids:** `system.s_z` is defined per primitive cell, so `2 * scale * s_z`
+  (where `scale = abs(det(supercell_matrix))`) must be an integer with
+  `abs(2 * scale * s_z) <= N` and the same parity as the supercell electron
+  count `N`.
+
+**Fix:**
+
+- **Molecules:** count the total explicit electrons (accounting for any
+  `total_charge` or pseudopotentials) and choose a compatible `s_z`: `0` for a
+  singlet, `1` for a triplet, and so on. The `system.module=atom` shortcut uses
+  the neutral atom's default `s_z` from the bundled element table. Define the
+  atom with `system.atoms` instead when you need a custom `total_charge` or
+  `s_z`.
+- **Solids:** count the supercell explicit electrons (accounting for
+  `total_charge`, pseudopotentials, and `scale`) and set `system.s_z` to the
+  desired supercell spin projection divided by `scale`. Floating-point fields
+  accept unquoted rational fractions directly (for example, `s_z: 0.5` for a
+  1-cell doublet, `s_z: 1/6` for a 3-cell doublet instead of a rounded decimal,
+  or `s_z: 0.25` for a 4-cell triplet with two unpaired electrons). To simulate
+  an unpolarized (`s_z: 0`) state of a primitive cell with an odd electron
+  count, use an even-scale supercell. See
+  [Supercell Expansion](../systems/solid/index.md#supercell-expansion) for
+  details.
 
 ### Reference Does Not Match the Configured System
 

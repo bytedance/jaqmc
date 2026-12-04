@@ -46,7 +46,7 @@ def load_reference(path: str | Path | UPath, system: SolidConfig) -> SolidRefere
         raise ValueError("Reference geometry does not match the configured solid.")
     if not np.allclose(system.lattice_vectors, reference.lattice, atol=1e-5, rtol=0):
         raise ValueError("Reference lattice does not match the configured solid.")
-    expected_nspins = tuple(value * system.scale for value in system.electron_spins)
+    expected_nspins = system.electron_spins
     if expected_nspins != reference.nspins:
         raise ValueError(
             f"Reference nspins={reference.nspins} does not match {expected_nspins}."

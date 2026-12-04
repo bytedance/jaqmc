@@ -110,6 +110,66 @@ def test_qe_prepare_writes_smearing_settings(tmp_path):
     assert "degauss = 0.02" in qe_input
 
 
+def test_qe_prepare_requires_smearing_for_odd_primitive_cell_zero_spin(tmp_path):
+    pseudo_dir = tmp_path / "pseudo"
+    pseudo_dir.mkdir()
+    (pseudo_dir / "H.upf").write_text(
+        '<UPF z_valence="1.0" generated="test"/>',
+        encoding="utf-8",
+    )
+    system = _solid_system(
+        symbol="H",
+        supercell_matrix=[[2, 0, 0], [0, 1, 0], [0, 0, 1]],
+        s_z=0,
+    )
+
+    with pytest.raises(ValueError, match=r"enable solver\.smearing"):
+        qe.SolidQEReferenceJob(
+            system,
+            SolidQESolverConfig(
+                pseudo_dir=str(pseudo_dir),
+                smearing="off",
+                pseudo_file={"H": "H.upf"},
+            ),
+        ).prepare(tmp_path / "fixed")
+
+    smeared_dir = tmp_path / "smeared"
+    qe.SolidQEReferenceJob(
+        system,
+        SolidQESolverConfig(
+            pseudo_dir=str(pseudo_dir),
+            smearing="mv",
+            degauss=0.01,
+            pseudo_file={"H": "H.upf"},
+        ),
+    ).prepare(smeared_dir)
+    qe_input = (smeared_dir / "qe.in").read_text()
+    assert "nspin = 1" in qe_input
+    assert "occupations = 'smearing'" in qe_input
+
+
+def test_qe_prepare_normalizes_tot_magnetization_from_supercell_spin(tmp_path):
+    pseudo_dir = tmp_path / "pseudo"
+    pseudo_dir.mkdir()
+    (pseudo_dir / "Fe.upf").write_text(
+        '<UPF z_valence="26.0" generated="test"/>',
+        encoding="utf-8",
+    )
+    system = _solid_system(symbol="Fe", s_z=10.000000006)
+
+    job_dir = tmp_path / "job"
+    qe.SolidQEReferenceJob(
+        system,
+        SolidQESolverConfig(
+            pseudo_dir=str(pseudo_dir),
+            pseudo_file={"Fe": "Fe.upf"},
+        ),
+    ).prepare(job_dir)
+    qe_input = (job_dir / "qe.in").read_text()
+    assert "nspin = 2" in qe_input
+    assert "tot_magnetization = 20," in qe_input
+
+
 def test_qe_prepare_requires_explicit_pseudo_filename(tmp_path):
     pseudo_dir = tmp_path / "pseudo"
     pseudo_dir.mkdir()

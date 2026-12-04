@@ -9,9 +9,15 @@ import pyscf.pbc.gto
 import pyscf.pbc.scf.chkfile
 import pytest
 
-from jaqmc.app.solid.config import SolidPySCFSolverConfig
+from jaqmc.app.solid.config import (
+    SolidAtomConfig,
+    SolidConfig,
+    SolidPySCFSolverConfig,
+)
+from jaqmc.app.solid.config.base import LatticeParameters
 from jaqmc.app.solid.reference import SolidReference
 from jaqmc.app.solid.reference import pyscf as reference_pyscf
+from jaqmc.utils.atomic import AtomInitialization
 from tests.app.solid.reference.helpers import _solid_system, _write_gamma_checkpoint
 
 
@@ -27,7 +33,7 @@ def test_pyscf_convert_flattens_occupied_multik_layout(tmp_path, monkeypatch, la
     cell.build()
     kpoints = np.asarray([[0.0, 0.0, 0.0], [0.2, 0.0, 0.0]])
     # Integer per-k counts may differ from cell.nelec == (1, 1), provided
-    # their spin-channel totals equal nk * cell.nelec.
+    # their spin-channel totals match the k-mesh electron and spin counts.
     if layout == "restricted":
         coefficients: Any = [
             np.asarray([[1.0, 10.0]]),
@@ -287,3 +293,79 @@ def test_pyscf_convert_accepts_zero_alpha_electron_checkpoint(tmp_path, monkeypa
     assert reference.nspins == (0, 1)
     assert reference.alpha_coeffs.shape == (nmo, 0)
     assert reference.beta_coeffs.shape == (nmo, 1)
+
+
+def test_pyscf_odd_primitive_cell_even_supercell_zero_spin_round_trip(tmp_path):
+    system = _solid_system(
+        symbol="H",
+        supercell_matrix=[[2, 0, 0], [0, 1, 0], [0, 0, 1]],
+        s_z=0,
+    )
+    job = reference_pyscf.SolidPySCFReferenceJob(
+        system,
+        SolidPySCFSolverConfig(basis="sto-3g", verbose=0),
+    )
+    job_dir = tmp_path / "job"
+    ref_path = tmp_path / "reference.npz"
+    job.prepare(job_dir)
+    job.run(job_dir)
+    job.finalize_npz(job_dir, ref_path)
+
+    loaded = SolidReference.load(ref_path)
+    assert loaded.nspins == system.electron_spins == (1, 1)
+    assert sorted(loaded.alpha_counts.tolist()) == [0, 1]
+    assert sorted(loaded.beta_counts.tolist()) == [0, 1]
+
+
+def test_pyscf_prepare_scales_spin_and_charge_to_supercell(tmp_path):
+    system = SolidConfig(
+        lattice=LatticeParameters(a=4, b=4, c=4),
+        atoms=[
+            SolidAtomConfig(
+                symbol="Li",
+                frac_coords=[0, 0, 0],
+                initialization=AtomInitialization(local_charge=1),
+            )
+        ],
+        supercell_matrix=[[2, 0, 0], [0, 1, 0], [0, 0, 1]],
+        total_charge=1,
+        s_z=0.5,
+    )
+    job_dir = tmp_path / "job"
+    reference_pyscf.SolidPySCFReferenceJob(
+        system,
+        SolidPySCFSolverConfig(basis="sto-3g", verbose=0),
+    ).prepare(job_dir)
+
+    payload = (job_dir / "input.py").read_text()
+    assert '"total_charge": 2' in payload
+    assert '"spin": 2' in payload
+    assert system.electron_spins == (3, 1)
+
+
+@pytest.mark.parametrize("spin", [0, 5])
+def test_pyscf_convert_rejects_incompatible_supercell_spin(tmp_path, monkeypatch, spin):
+    cell = pyscf.pbc.gto.Cell(
+        atom="H 0 0 0", a=np.eye(3) * 4, basis="sto-3g", spin=spin, verbose=0
+    )
+    cell.build()
+    nmo = cell.nao_nr()
+    values: dict[str, Any] = {
+        "kpts": np.zeros((3, 3)),
+        "mo_coeff": [np.eye(nmo) for _ in range(3)],
+        "mo_occ": [
+            np.concatenate(([2.0], np.zeros(nmo - 1))),
+            np.zeros(nmo),
+            np.zeros(nmo),
+        ],
+    }
+    monkeypatch.setattr(
+        pyscf.pbc.scf.chkfile,
+        "load_scf",
+        lambda _path: (cell, values),
+    )
+
+    with pytest.raises(ValueError, match="Incompatible PySCF checkpoint spin"):
+        reference_pyscf.convert_checkpoint(
+            tmp_path / "incompatible.chk", tmp_path / "reference.npz"
+        )

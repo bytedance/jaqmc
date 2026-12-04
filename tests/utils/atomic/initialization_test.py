@@ -193,6 +193,46 @@ def test_charged_solid_initialization_uses_local_charge():
     assert electrons.shape == (4, 1, 3)
 
 
+def test_odd_primitive_cell_with_even_supercell_accepts_zero_spin():
+    config = SolidConfig(
+        atoms=[SolidAtomConfig(symbol="H", frac_coords=[0.0, 0.0, 0.0])],
+        supercell_matrix=[[2, 0, 0], [0, 1, 0], [0, 0, 1]],
+        s_z=0,
+    )
+
+    electrons = solid_data_init(config, size=4, rngs=jax.random.key(0)).data.electrons
+
+    assert config.spin_imbalance == 0
+    assert config.electron_spins == (1, 1)
+    assert electrons.shape == (4, 2, 3)
+
+
+def test_solid_supercell_validates_scaled_spin_constraints():
+    # 3x1x1 H supercell (3 electrons): s_z = 1/6 per cell -> supercell (2, 1)
+    config = SolidConfig(
+        atoms=[SolidAtomConfig(symbol="H", frac_coords=[0.0, 0.0, 0.0])],
+        supercell_matrix=[[3, 0, 0], [0, 1, 0], [0, 0, 1]],
+        s_z=1 / 6,
+    )
+    assert config.spin_imbalance == 1
+    assert config.electron_spins == (2, 1)
+
+    with pytest.raises(ValueError, match=r"s_z \* scale must be a half integer"):
+        SolidConfig(
+            atoms=[SolidAtomConfig(symbol="H", frac_coords=[0.0, 0.0, 0.0])],
+            supercell_matrix=[[2, 0, 0], [0, 1, 0], [0, 0, 1]],
+            s_z=0.1,
+        )
+
+    # 2x1x1 H supercell (2 electrons): s_z = 0.25 per cell -> parity mismatch
+    with pytest.raises(ValueError, match=r"Impossible s_z=0\.25"):
+        SolidConfig(
+            atoms=[SolidAtomConfig(symbol="H", frac_coords=[0.0, 0.0, 0.0])],
+            supercell_matrix=[[2, 0, 0], [0, 1, 0], [0, 0, 1]],
+            s_z=0.25,
+        )
+
+
 def test_atomic_system_rejects_unallocated_total_charge():
     with pytest.raises(
         ValueError,

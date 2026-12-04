@@ -112,6 +112,13 @@ def render_input(
         raise ValueError(f"solver.pseudo_dir is not a directory: {pseudo_dir}.")
     if solver.smearing != "off" and solver.degauss <= 0:
         raise ValueError("solver.degauss must be positive when using smearing.")
+    if solver.smearing == "off" and any(
+        count % system.scale != 0 for count in system.electron_spins
+    ):
+        raise ValueError(
+            "QE fixed occupations require integer spin counts per primitive cell; "
+            "enable solver.smearing for metallic supercells."
+        )
     pseudo_file = solver.pseudo_file
 
     species = []
@@ -144,7 +151,7 @@ def render_input(
         f" tot_charge = {system.total_charge},",
         f" nspin = {2 if system.spin_imbalance else 1},",
         *(
-            [f" tot_magnetization = {system.spin_imbalance},"]
+            [f" tot_magnetization = {system.spin_imbalance / system.scale:.16g},"]
             if system.spin_imbalance
             else []
         ),

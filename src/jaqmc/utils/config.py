@@ -5,6 +5,7 @@ import copy
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, fields, is_dataclass
+from fractions import Fraction
 from functools import wraps
 from types import UnionType
 from typing import Any, Union, dataclass_transform, get_args, get_origin, overload
@@ -32,6 +33,40 @@ __all__ = [
     "materialize_config_default",
     "parse_config",
 ]
+
+
+def _parse_fraction_float(value: Any) -> Any:
+    if isinstance(value, Fraction):
+        return float(value)
+    if isinstance(value, str) and "/" in value:
+        try:
+            return float(Fraction(value))
+        except ZeroDivisionError as exc:
+            raise ValueError(f"Division by zero in fraction {value!r}.") from exc
+    return value
+
+
+def _get_config_core_schema(
+    cls: type[Any], source_type: Any, handler: GetCoreSchemaHandler
+) -> CoreSchema:
+    def wrap(schema: Any) -> Any:
+        if isinstance(schema, dict):
+            if (
+                schema.get("type") == "function-before"
+                and schema.get("function", {}).get("function") is _parse_fraction_float
+            ):
+                return schema
+            if schema.get("type") == "float":
+                return core_schema.no_info_before_validator_function(
+                    _parse_fraction_float, schema
+                )
+            return {k: wrap(v) for k, v in schema.items()}
+        if isinstance(schema, list):
+            return [wrap(v) for v in schema]
+        return schema
+
+    return wrap(handler(source_type))
+
 
 _materializing_schema_defaults: ContextVar[bool] = ContextVar(
     "materializing_schema_defaults", default=False
@@ -104,6 +139,8 @@ def _attach_config_schema(cls: type[Any]) -> type[Any]:
     cls.__pydantic_config__ = ConfigDict(
         extra="forbid", arbitrary_types_allowed=True, populate_by_name=False
     )
+    if not hasattr(cls, "__get_pydantic_core_schema__"):
+        cls.__get_pydantic_core_schema__ = classmethod(_get_config_core_schema)
     cls.__jaqmc_adapter__ = TypeAdapter(cls)
     cls.__init__ = __init__
     return cls

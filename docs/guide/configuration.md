@@ -69,6 +69,10 @@ jaqmc molecule train --yml base.yml --yml experiments/li_atom.yml train.run.iter
 
 Multiple files are merged from left to right. When the same key appears in more than one file, the rightmost file wins.
 
+### Numeric values
+
+In both YAML files and CLI overrides, numbers accept scientific notation (such as `1e-6`), and floating-point fields also accept unquoted rational fractions (such as `s_z: 1/6` in YAML or `system.s_z=1/6` on the command line).
+
 (sharing-train-eval-yaml)=
 ### Sharing YAML between `train` and `evaluate`
 
