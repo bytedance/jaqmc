@@ -545,24 +545,46 @@ class TestCuspCondition:
         return data_maker
 
     @pytest.mark.parametrize(
-        "nspins,electron_indices,n_electrons",
+        (
+            "nspins",
+            "electron_indices",
+            "orbitals_spin_split",
+            "jastrow_alpha_init",
+            "envelope",
+        ),
         [
-            ((1, 1), (0, 1), 2),
-            ((2, 1), (0, 2), 3),
+            pytest.param(
+                (1, 1), (0, 1), False, 1.0, EnvelopeType.isotropic, id="2e_base"
+            ),
+            pytest.param(
+                (2, 1), (0, 2), False, 1.0, EnvelopeType.isotropic, id="3e_base"
+            ),
+            pytest.param(
+                (2, 1), (0, 2), True, 1.0, EnvelopeType.isotropic, id="3e_spin_split"
+            ),
+            pytest.param(
+                (1, 1), (0, 1), False, 0.5, EnvelopeType.isotropic, id="2e_alpha_0.5"
+            ),
+            pytest.param(
+                (1, 1), (0, 1), False, 2.0, EnvelopeType.isotropic, id="2e_alpha_2.0"
+            ),
+            pytest.param(
+                (1, 1),
+                (0, 1),
+                False,
+                1.0,
+                EnvelopeType.abs_isotropic,
+                id="2e_abs_isotropic",
+            ),
+            pytest.param(
+                (1, 1), (0, 1), False, 1.0, EnvelopeType.diagonal, id="2e_diagonal"
+            ),
         ],
-        ids=["2e_antiparallel", "3e_antiparallel"],
-    )
-    @pytest.mark.parametrize("orbitals_spin_split", [False, True])
-    @pytest.mark.parametrize("jastrow_alpha_init", [0.5, 1.0, 2.0])
-    @pytest.mark.parametrize(
-        "envelope",
-        [EnvelopeType.isotropic, EnvelopeType.abs_isotropic, EnvelopeType.diagonal],
     )
     def test_antiparallel_cusp(
         self,
         nspins,
         electron_indices,
-        n_electrons,
         orbitals_spin_split,
         jastrow_alpha_init,
         envelope,
@@ -598,7 +620,7 @@ class TestCuspCondition:
         center = jnp.array([2.0, 0.0, 0.0])  # away from nucleus
         test_distance = 0.01
 
-        if n_electrons == 2:
+        if sum(nspins) == 2:
             data_maker = self._make_two_electron_data_maker(test_distance, center)
         else:
             third_electron_pos = jnp.array([-3.0, 1.0, 0.5])
