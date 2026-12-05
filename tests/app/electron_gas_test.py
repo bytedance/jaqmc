@@ -19,6 +19,7 @@ from jaqmc.app.electron_gas.workflow import (
     ElectronGasTrainWorkflow,
 )
 from jaqmc.estimator.kinetic import EuclideanKinetic, LaplacianMode
+from tests.estimator.helpers import eval_single_walker
 from tests.jax_version import requires_forward_laplacian
 
 
@@ -205,15 +206,14 @@ def test_sparse_forward_laplacian_matches_dense_and_scan() -> None:
         data_field="electrons",
     )
 
-    sparse_stats, _ = sparse_forward.evaluate_single_walker(
-        params, one_walker, {}, None, jax.random.key(2)
+    eval_key = jax.random.key(2)
+    sparse_stats, _ = eval_single_walker(
+        sparse_forward, params, one_walker, rngs=eval_key
     )
-    dense_stats, _ = dense_forward.evaluate_single_walker(
-        params, one_walker, {}, None, jax.random.key(2)
+    dense_stats, _ = eval_single_walker(
+        dense_forward, params, one_walker, rngs=eval_key
     )
-    scan_stats, _ = scan.evaluate_single_walker(
-        params, one_walker, {}, None, jax.random.key(2)
-    )
+    scan_stats, _ = eval_single_walker(scan, params, one_walker, rngs=eval_key)
     sparse_energy = sparse_stats["energy:kinetic"]
     dense_energy = dense_stats["energy:kinetic"]
     scan_energy = scan_stats["energy:kinetic"]

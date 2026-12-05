@@ -17,6 +17,7 @@ from jaqmc.estimator.base import EstimatorPipeline
 from jaqmc.estimator.loss_grad import LossGrad
 from jaqmc.estimator.spin import SpinSquared
 from jaqmc.utils.wiring import wire
+from tests.estimator.helpers import eval_single_walker
 
 
 def _mock_all_gather_identity(monkeypatch):
@@ -93,9 +94,7 @@ def _expected_s2_constant_wf(n_up, n_down):
 def test_spin_constant_wavefunction(n_up, n_down, mode):
     """SpinSquared modes with constant wavefunction match analytical formula."""
     est, data, state, key = _make_spin_estimator(n_up, n_down, mode=mode)
-    stats, _ = est.evaluate_single_walker(
-        params={}, data=data, prev_walker_stats={}, state=state, rngs=key
-    )
+    stats, _ = eval_single_walker(est, {}, data, state=state, rngs=key)
     expected = _expected_s2_constant_wf(n_up, n_down)
     np.testing.assert_allclose(float(stats["spin_squared"]), expected, atol=1e-5)
 
@@ -137,8 +136,15 @@ def test_spin_fully_polarized(monkeypatch, mode):
     key = jax.random.key(0)
     state = pipeline.init(batched_data, key)
     params = {"w": jnp.array([1.5, -0.5])}
-    step_stats, state = pipeline.evaluate(params, batched_data, state, key)
-    final = pipeline.finalize_stats(jax.tree.map(itemgetter(None), step_stats), state)
+
+    @jax.jit
+    def run(p, s):
+        step_stats, new_s = pipeline.evaluate(p, batched_data, s, key)
+        return pipeline.finalize_stats(
+            jax.tree.map(itemgetter(None), step_stats), new_s
+        )
+
+    final = run(params, state)
     expected = 1.5 * 2.5  # S_z=3/2, S^2=S_z(S_z+1)
     np.testing.assert_allclose(float(final["spin_squared"]), expected, atol=1e-5)
     np.testing.assert_allclose(float(final["loss:spin_squared"]), 0.0)
@@ -152,9 +158,7 @@ def test_s2_singlet_identical_orbitals():
     S^2 = 0*(0+1) + 1 - 1*1 = 0 (singlet).
     """
     est, data, state, key = _make_spin_estimator(1, 1)
-    stats, _ = est.evaluate_single_walker(
-        params={}, data=data, prev_walker_stats={}, state=state, rngs=key
-    )
+    stats, _ = eval_single_walker(est, {}, data, state=state, rngs=key)
     np.testing.assert_allclose(float(stats["spin_squared"]), 0.0, atol=1e-5)
 
 
@@ -205,9 +209,7 @@ def test_s2_custom_data_field():
     data = _PositionData(positions=jnp.array([[2.0], [0.0]]))
     key = jax.random.key(0)
     est.init(data, key)
-    stats, _ = est.evaluate_single_walker(
-        params={}, data=data, prev_walker_stats={}, state=None, rngs=key
-    )
+    stats, _ = eval_single_walker(est, {}, data, rngs=key)
 
     expected = 1.0 - np.exp(-4.0)
     np.testing.assert_allclose(float(stats["spin_squared"]), expected, atol=1e-6)
@@ -239,20 +241,27 @@ def test_single_electron_mode_cycles_minority_electrons_and_averages_to_full():
     assert single_state is not None
     assert single_state.shape == ()
 
-    full_walkers, _ = full_est.evaluate_batch_walkers(
-        {}, batched_data, {}, full_state, key
+    @jax.jit
+    def run(f_state, s_state):
+        full_walkers, _ = full_est.evaluate_batch_walkers(
+            {}, batched_data, {}, f_state, key
+        )
+        single_walkers_0, s_state_1 = single_est.evaluate_batch_walkers(
+            {}, batched_data, {}, s_state, key
+        )
+        single_walkers_1, s_state_2 = single_est.evaluate_batch_walkers(
+            {}, batched_data, {}, s_state_1, key
+        )
+        return full_walkers, single_walkers_0, s_state_1, single_walkers_1, s_state_2
+
+    full_walkers, single_walkers_0, single_state_1, single_walkers_1, single_state_2 = (
+        run(full_state, single_state)
     )
-    single_walkers_0, single_state = single_est.evaluate_batch_walkers(
-        {}, batched_data, {}, single_state, key
-    )
-    assert single_state is not None
-    assert single_state.shape == ()
-    assert int(single_state) == 1
-    single_walkers_1, single_state = single_est.evaluate_batch_walkers(
-        {}, batched_data, {}, single_state, key
-    )
-    assert single_state is not None
-    assert int(single_state) == 2
+    assert single_state_1 is not None
+    assert single_state_1.shape == ()
+    assert int(single_state_1) == 1
+    assert single_state_2 is not None
+    assert int(single_state_2) == 2
 
     # Average of single_electron over all n_min=2 steps equals full mode for each walker
     np.testing.assert_allclose(
@@ -318,34 +327,36 @@ def test_spin_penalty_gradient_matches_exact_derivative(
     )
     params = {"w": jnp.array([0.4, -0.3, 0.2])}
     state = pipeline.init(batched_data, jax.random.key(0))
-    step_stats, state = pipeline.evaluate(
-        params, batched_data, state, jax.random.key(1)
-    )
-    final_stats = pipeline.finalize_stats(
-        jax.tree.map(itemgetter(None), step_stats), state
-    )
-    grads = final_stats["grads"]
 
-    # Exact importance-sampled objective over fixed walkers with reference params_0.
-    params_0 = jax.lax.stop_gradient(params)
-    log_psi_0 = jnp.real(
-        jax.vmap(log_psi, in_axes=(None, 0))(params_0, batched_data.data)
-    )
-
-    def exact_objective(p):
-        lp = jnp.real(jax.vmap(log_psi, in_axes=(None, 0))(p, batched_data.data))
-        weights = jnp.exp(2.0 * (lp - log_psi_0))
-        weights = weights / jnp.sum(weights)
-        p_locals = jnp.real(
-            jax.vmap(lambda d: spin_est._compute_p_local(p, d, jnp.array(0)))(
-                batched_data.data
-            )
+    @jax.jit
+    def run(p, s):
+        step_stats, new_s = pipeline.evaluate(p, batched_data, s, jax.random.key(1))
+        final_stats = pipeline.finalize_stats(
+            jax.tree.map(itemgetter(None), step_stats), new_s
         )
-        mean_p = jnp.sum(weights * p_locals)
-        return weight * mean_p**2
 
-    expected_loss = exact_objective(params)
-    expected_grad = jax.grad(exact_objective)(params)
+        # Exact importance-sampled objective over fixed walkers with reference params_0.
+        params_0 = jax.lax.stop_gradient(p)
+        log_psi_0 = jnp.real(
+            jax.vmap(log_psi, in_axes=(None, 0))(params_0, batched_data.data)
+        )
+
+        def exact_objective(q):
+            lp = jnp.real(jax.vmap(log_psi, in_axes=(None, 0))(q, batched_data.data))
+            weights = jnp.exp(2.0 * (lp - log_psi_0))
+            weights = weights / jnp.sum(weights)
+            p_locals = jnp.real(
+                jax.vmap(lambda d: spin_est._compute_p_local(q, d, jnp.array(0)))(
+                    batched_data.data
+                )
+            )
+            mean_p = jnp.sum(weights * p_locals)
+            return weight * mean_p**2
+
+        return final_stats, exact_objective(p), jax.grad(exact_objective)(p)
+
+    final_stats, expected_loss, expected_grad = run(params, state)
+    grads = final_stats["grads"]
 
     np.testing.assert_allclose(
         final_stats["loss:spin_squared"], expected_loss, atol=1e-5

@@ -95,7 +95,7 @@ def _mhpo(
 
 def _init(wf, nelec, seed=0):
     electrons = _sample(jax.random.key(seed), 1, nelec)[0]
-    params = wf.init_params(HallData(electrons=electrons), jax.random.key(1))
+    params = jax.jit(wf.init_params)(HallData(electrons=electrons), jax.random.key(1))
     return params, electrons
 
 
@@ -157,34 +157,37 @@ WAVEFUNCTIONS = {
 }
 
 
-@pytest.mark.parametrize("make_wf", WAVEFUNCTIONS.values(), ids=WAVEFUNCTIONS.keys())
 class TestWavefunctionInvariants:
     """Properties every Hall wavefunction must satisfy on the sphere."""
 
-    def test_same_spin_swap_flips_sign(self, make_wf):
-        wf = make_wf()
+    @pytest.fixture(
+        scope="class",
+        params=list(WAVEFUNCTIONS.values()),
+        ids=list(WAVEFUNCTIONS.keys()),
+    )
+    def wf_eval(self, request):
+        wf = request.param()
         params, electrons = _init(wf, sum(wf.nspins))
-        logpsi = _logpsi_fn(wf, params)
+        return electrons, jax.jit(_logpsi_fn(wf, params))
+
+    def test_same_spin_swap_flips_sign(self, wf_eval):
+        electrons, logpsi = wf_eval
 
         swapped = electrons.at[0].set(electrons[1]).at[1].set(electrons[0])
         ratio = jnp.exp(logpsi(swapped) - logpsi(electrons))
         np.testing.assert_allclose(complex(ratio), -1.0, atol=1e-3)
 
-    def test_phi_is_periodic(self, make_wf):
-        wf = make_wf()
-        params, electrons = _init(wf, sum(wf.nspins))
-        logpsi = _logpsi_fn(wf, params)
+    def test_phi_is_periodic(self, wf_eval):
+        electrons, logpsi = wf_eval
 
         shifted = electrons.at[0, 1].add(2 * jnp.pi)
         np.testing.assert_allclose(
             complex(logpsi(shifted)), complex(logpsi(electrons)), atol=1e-4
         )
 
-    def test_density_is_phi_independent_at_pole(self, make_wf):
+    def test_density_is_phi_independent_at_pole(self, wf_eval):
         r"""At a pole, \|psi\|^2 must not depend on phi (subleading terms ~ theta^2)."""
-        wf = make_wf()
-        params, electrons = _init(wf, sum(wf.nspins))
-        logpsi = _logpsi_fn(wf, params)
+        electrons, logpsi = wf_eval
 
         re_logpsis = [
             float(jnp.real(logpsi(electrons.at[0].set(jnp.array([5e-4, phi])))))
@@ -198,9 +201,10 @@ class TestSphericalCoulombJastrow:
     def test_parameters_are_float32(self, x64_mode):
         input_dtype = jnp.float64 if x64_mode else jnp.float32
         electrons = _sample(jax.random.key(0), 1, 3)[0].astype(input_dtype)
-        params = SphericalCoulombJastrow(
+        jastrow = SphericalCoulombJastrow(
             nspins=(2, 1), interaction_strength=1.0, radius=1.0
-        ).init(jax.random.key(1), _cartesian(electrons))
+        )
+        params = jax.jit(jastrow.init)(jax.random.key(1), _cartesian(electrons))
 
         assert all(param.dtype == jnp.float32 for param in jax.tree.leaves(params))
 
@@ -212,15 +216,20 @@ class TestSphericalCoulombJastrow:
             nspins=nspins, interaction_strength=1.0, radius=1.0
         )
         electrons = _sample(jax.random.key(7), 1, 3)[0]
-        params = jastrow.init(jax.random.key(1), _cartesian(electrons))
         # Swap the two electrons sharing the majority spin channel.
         i, j = (0, 1) if nspins[0] >= 2 else (1, 2)
         swapped = electrons.at[i].set(electrons[j]).at[j].set(electrons[i])
 
-        original = cast(jax.Array, jastrow.apply(params, _cartesian(electrons)))
-        swapped_out = cast(jax.Array, jastrow.apply(params, _cartesian(swapped)))
+        @jax.jit
+        def run(e, e_swap):
+            params = jastrow.init(jax.random.key(1), _cartesian(e))
+            return jastrow.apply(params, _cartesian(e)), jastrow.apply(
+                params, _cartesian(e_swap)
+            )
+
+        original, swapped_out = run(electrons, swapped)
         np.testing.assert_allclose(swapped_out, original, atol=1e-5)
-        assert jnp.isfinite(original)
+        assert jnp.isfinite(cast(jax.Array, original))
 
     def test_interaction_strength_scales_jastrow(self):
         """The exact 2D Coulomb cusp scales with interaction strength."""
@@ -231,12 +240,15 @@ class TestSphericalCoulombJastrow:
                 nspins=(2, 1), interaction_strength=strength, radius=1.0
             )
 
-        params = jastrow(1.0).init(jax.random.key(1), cartesian)
-        np.testing.assert_allclose(
-            jastrow(2.5).apply(params, cartesian),
-            2.5 * jastrow(1.0).apply(params, cartesian),
-            rtol=1e-6,
-        )
+        @jax.jit
+        def run(c):
+            params = jastrow(1.0).init(jax.random.key(1), c)
+            return jastrow(2.5).apply(params, c), 2.5 * cast(
+                jax.Array, jastrow(1.0).apply(params, c)
+            )
+
+        scaled, expected = run(cartesian)
+        np.testing.assert_allclose(scaled, expected, rtol=1e-6)
 
 
 class TestFree:
@@ -391,7 +403,7 @@ class TestMHPO:
         params, electrons = _init(wf, 3)
         data = HallData(electrons=electrons)
 
-        grads = jax.grad(lambda p: jnp.real(wf.logpsi(p, data)))(params)
+        grads = jax.jit(jax.grad(lambda p: jnp.real(wf.logpsi(p, data))))(params)
         leaves = jax.tree.leaves(grads["params"]["dressing_layer"])
         assert leaves
         assert all(jnp.all(jnp.isfinite(leaf)) for leaf in leaves)
@@ -449,14 +461,18 @@ class TestPairFactorLaplacianRule:
         fn, coords = _neural_matrix_pair_factor(nelec, track_matrix=track_matrix)
 
         check_with_brute_force(
-            fn, make_laplacian_input(coords, sparse_axis=0), rtol=1e-10, atol=1e-10
+            fn,
+            make_laplacian_input(coords, sparse_axis=0),
+            rtol=1e-10,
+            atol=1e-10,
+            jit=True,
         )
         assert pair_factor_fallbacks == []
 
     def test_dense_spinor_falls_back(self, pair_factor_fallbacks):
         fn, coords = _neural_matrix_pair_factor(3)
 
-        check_with_brute_force(fn, coords, rtol=1e-10, atol=1e-10)
+        check_with_brute_force(fn, coords, rtol=1e-10, atol=1e-10, jit=True)
         assert pair_factor_fallbacks == [
             "pair factor spinor is not per-electron sparse"
         ]
@@ -500,5 +516,6 @@ class TestPairFactorLaplacianRule:
             make_laplacian_input(coords, sparse_axis=0),
             rtol=1e-9,
             atol=1e-10,
+            jit=True,
         )
         assert pair_factor_fallbacks == []

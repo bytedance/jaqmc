@@ -15,6 +15,7 @@ from jaqmc.estimator.angular_momentum.spherical import (
     SphericalAngularMomentumProjection,
     _angular_momentum_characters,
 )
+from tests.estimator.helpers import eval_single_walker
 
 
 def _singlet_log_psi(params, u, v, *, precision: str | None = None):
@@ -77,11 +78,11 @@ def test_singlet_is_invariant_under_sampled_su2_rotations():
         f_log_psi_from_spinor=_singlet_log_psi,
     )
 
-    stats, _ = estimator.evaluate_single_walker(
-        params={},
-        data=_data(),
-        prev_walker_stats={"total_energy": 2.5},
-        state=None,
+    stats, _ = eval_single_walker(
+        estimator,
+        {},
+        _data(),
+        prev_stats={"total_energy": 2.5},
         rngs=jax.random.key(2),
     )
 
@@ -101,11 +102,11 @@ def test_hamiltonian_kernel_conjugates_local_energy():
         f_log_psi_from_spinor=_singlet_log_psi,
     )
 
-    stats, _ = estimator.evaluate_single_walker(
-        params={},
-        data=_data(),
-        prev_walker_stats={"total_energy": 2.0 + 3.0j},
-        state=None,
+    stats, _ = eval_single_walker(
+        estimator,
+        {},
+        _data(),
+        prev_stats={"total_energy": 2.0 + 3.0j},
         rngs=jax.random.key(4),
     )
 
@@ -124,15 +125,10 @@ def test_rotations_are_resampled_from_each_evaluation_rng():
     )
     data = HallData(electrons=_data().electrons[:1])
 
-    first, _ = estimator.evaluate_single_walker(
-        {}, data, {"total_energy": 2.0}, None, jax.random.key(5)
-    )
-    repeated, _ = estimator.evaluate_single_walker(
-        {}, data, {"total_energy": 2.0}, None, jax.random.key(5)
-    )
-    second, _ = estimator.evaluate_single_walker(
-        {}, data, {"total_energy": 2.0}, None, jax.random.key(6)
-    )
+    eval_fn = jax.jit(estimator.evaluate_single_walker)
+    first, _ = eval_fn({}, data, {"total_energy": 2.0}, None, jax.random.key(5))
+    repeated, _ = eval_fn({}, data, {"total_energy": 2.0}, None, jax.random.key(5))
+    second, _ = eval_fn({}, data, {"total_energy": 2.0}, None, jax.random.key(6))
 
     np.testing.assert_allclose(
         first["angular_projection:weight"],
@@ -151,11 +147,11 @@ def test_fresh_rotation_average_resolves_pure_l1_state():
         f_log_psi_from_spinor=_polarized_log_psi,
     )
 
-    stats, _ = estimator.evaluate_single_walker(
-        params={},
-        data=HallData(electrons=_data().electrons[:1]),
-        prev_walker_stats={"total_energy": 2.0},
-        state=None,
+    stats, _ = eval_single_walker(
+        estimator,
+        {},
+        HallData(electrons=_data().electrons[:1]),
+        prev_stats={"total_energy": 2.0},
         rngs=jax.random.key(7),
     )
 

@@ -259,7 +259,7 @@ class TestGradientFlow:
         def logpsi_fn(electrons):
             return wf.apply(params, replace(data, electrons=electrons))["logpsi"]
 
-        grad_electrons = jax.grad(logpsi_fn)(data.electrons)
+        grad_electrons = jax.jit(jax.grad(logpsi_fn))(data.electrons)
         assert jnp.all(jnp.isfinite(grad_electrons))
 
     def test_psiformer_hessian(self):
@@ -277,7 +277,7 @@ class TestGradientFlow:
             new_data = replace(data, electrons=electrons_flat.reshape(-1, 3))
             return wf.evaluate(params, new_data)["logpsi"]
 
-        hess = jax.hessian(logpsi_fn_flat)(data.electrons.ravel())
+        hess = jax.jit(jax.hessian(logpsi_fn_flat))(data.electrons.ravel())
         assert jnp.all(jnp.isfinite(hess))
 
     def test_lapnet_hessian(self):
@@ -295,7 +295,7 @@ class TestGradientFlow:
             new_data = replace(data, electrons=electrons_flat.reshape(-1, 3))
             return wf.evaluate(params, new_data)["logpsi"]
 
-        hess = jax.hessian(logpsi_fn_flat)(data.electrons.ravel())
+        hess = jax.jit(jax.hessian(logpsi_fn_flat))(data.electrons.ravel())
         assert jnp.all(jnp.isfinite(hess))
 
     def test_lapnet_attention_matches_scaled_dot_product(self):
@@ -503,6 +503,7 @@ class TestCuspCondition:
         directions = self.sample_unit_sphere(key, n_samples)
         i, j = electron_indices
 
+        @jax.jit
         @jax.vmap
         def get_deriv(direction):
             data = data_maker(direction)

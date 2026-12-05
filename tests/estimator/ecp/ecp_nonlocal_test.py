@@ -74,7 +74,9 @@ def test_nonlocal_integral_legendre_indexing():
     quadrature = Octahedron(26)
 
     nonlocal_integral = make_nonlocal_integral(num_channels, quadrature)
-    integrals = nonlocal_integral(_constant_wf, electrons, atom_positions, key)
+    integrals = jax.jit(nonlocal_integral, static_argnums=0)(
+        _constant_wf, electrons, atom_positions, key
+    )
     energy = jnp.sum(integrals * ecp_values[..., 1:])
 
     # (2*0+1)/(4pi) * integral(P_0 * 1, dOmega) = 1/(4pi) * 4pi = 1
@@ -101,7 +103,9 @@ def test_higher_channels_zero_for_constant_wf():
     quadrature = Octahedron(26)
 
     nonlocal_integral = make_nonlocal_integral(num_channels, quadrature)
-    integrals = nonlocal_integral(_constant_wf, electrons, atom_positions, key)
+    integrals = jax.jit(nonlocal_integral, static_argnums=0)(
+        _constant_wf, electrons, atom_positions, key
+    )
     energy = jnp.sum(integrals * ecp_values[..., 1:])
 
     np.testing.assert_allclose(float(energy), 0.0, atol=1e-5)
@@ -155,7 +159,7 @@ def test_nonlocal_integral_linear_wavefunction_oracle():
         return jnp.array(1.0), jnp.log(value)
 
     integral = make_nonlocal_integral(4, Octahedron(6))
-    actual = integral(
+    actual = jax.jit(integral, static_argnums=0)(
         linear_wf,
         electrons,
         atom_positions,
@@ -194,13 +198,18 @@ def test_periodic_bloch_phase_matches_unwrapped_complex_oracle(complex_reference
 
     quadrature = Icosahedron(32)
     key = jax.random.key(91)
-    unwrapped = make_nonlocal_integral(4, quadrature)(
-        extended_wf, electrons, atom_positions, key
-    )
-    periodic = make_nonlocal_integral(4, quadrature, lattice=lattice, twist=twist)(
-        periodic_wf, electrons, atom_positions, key
-    )
 
+    @jax.jit
+    def run():
+        unwrapped = make_nonlocal_integral(4, quadrature)(
+            extended_wf, electrons, atom_positions, key
+        )
+        periodic = make_nonlocal_integral(4, quadrature, lattice=lattice, twist=twist)(
+            periodic_wf, electrons, atom_positions, key
+        )
+        return periodic, unwrapped
+
+    periodic, unwrapped = run()
     np.testing.assert_allclose(periodic, unwrapped, atol=2e-6, rtol=2e-6)
     assert jnp.iscomplexobj(periodic)
 
@@ -227,25 +236,28 @@ def test_mixed_rules_match_separate_integrals(periodic, pair_subset, tile_size):
     def phase_wf(x):
         return jnp.array(1.0), -0.3 * jnp.sum(x**2)
 
-    expected = jnp.zeros(
-        (3, 2, 3),
-        dtype=jnp.complex128
-        if periodic and jax.config.read("jax_enable_x64")
-        else jnp.complex64
-        if periodic
-        else rules[0].pts.dtype,
-    )
-    for i, rule in enumerate(rules):
-        values = make_nonlocal_integral(4, rule, lattice, twist)(
-            phase_wf, electrons, atom_positions, key
-        )
-        expected += jnp.where(((rule_indices == i) & active)[..., None], values, 0)
-
     pair_indices = (
         None if pair_subset is None else jnp.array(pair_subset, dtype=jnp.int32)
     )
-    if pair_indices is not None:
-        expected = expected.reshape(-1, 3)[pair_indices]
+
+    @jax.jit
+    def compute_expected():
+        total = jnp.zeros(
+            (3, 2, 3),
+            dtype=jnp.complex128
+            if periodic and jax.config.read("jax_enable_x64")
+            else jnp.complex64
+            if periodic
+            else rules[0].pts.dtype,
+        )
+        for i, rule in enumerate(rules):
+            values = make_nonlocal_integral(4, rule, lattice, twist)(
+                phase_wf, electrons, atom_positions, key
+            )
+            total += jnp.where(((rule_indices == i) & active)[..., None], values, 0)
+        return total if pair_indices is None else total.reshape(-1, 3)[pair_indices]
+
+    expected = compute_expected()
 
     with jax.debug_key_reuse(True):
         actual = jax.jit(
@@ -378,14 +390,13 @@ def test_ecp_wavefunction_precision_percentile_ranges():
     ecp.ecp_coefficients = mock_ecp
     ecp.atom_symbols = ["X"]
     ecp.phase_logpsi = phase_logpsi
-    ecp.init(data, jax.random.key(0))
-    out, _ = ecp.evaluate_single_walker({}, data, {}, None, jax.random.key(1))
+    energy = _evaluate_single_ecp(ecp, data)
     expected = (
         4.0 * np.exp(-(0.5**2))
         + 4.0 * np.exp(-(1.0**2))
         + 4.0 * np.exp(-(1.5**2)) * np.e
     )
-    np.testing.assert_allclose(float(out["energy:ecp"]), expected, atol=1e-5)
+    np.testing.assert_allclose(float(energy), expected, atol=1e-5)
 
 
 @pytest.mark.parametrize(

@@ -17,19 +17,22 @@ from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from jaqmc.laplacian import LapTuple, forward_laplacian, make_laplacian_input
 
 
 def assert_allclose(actual, expected, rtol=1e-5, atol=1e-10):
     """Assert arrays share shape and are numerically close."""
-    assert jnp.shape(actual) == jnp.shape(expected), (
-        f"Shape mismatch:\n  actual:   {jnp.shape(actual)}\n"
-        f"  expected: {jnp.shape(expected)}"
+    actual_np = np.asarray(actual)
+    expected_np = np.asarray(expected)
+    assert actual_np.shape == expected_np.shape, (
+        f"Shape mismatch:\n  actual:   {actual_np.shape}\n"
+        f"  expected: {expected_np.shape}"
     )
-    assert jnp.allclose(actual, expected, rtol=rtol, atol=atol), (
-        f"Not close:\n  actual:   {actual}\n  expected: {expected}\n"
-        f"  max diff: {jnp.max(jnp.abs(actual - expected))}"
+    assert np.allclose(actual_np, expected_np, rtol=rtol, atol=atol), (
+        f"Not close:\n  actual:   {actual_np}\n  expected: {expected_np}\n"
+        f"  max diff: {np.max(np.abs(actual_np - expected_np))}"
     )
 
 
@@ -108,12 +111,22 @@ def check_sparse_jacobian(
     actual_result: LapTuple | None = None,
     rtol=1e-5,
     atol=1e-10,
+    jit: bool = False,
 ) -> LapTuple:
     """Run ``forward_laplacian``, assert sparse Jacobian type, and oracle-check."""
     if actual_result is None:
+        if jit:
+            actual_result, expected = jax.jit(
+                lambda *a: (forward_laplacian(fn)(*a), brute_force_oracle(fn, *a))
+            )(*args)
+            assert isinstance(actual_result.jacobian, expected_jacobian)
+            assert_laptuple_allclose(actual_result, expected, rtol=rtol, atol=atol)
+            return actual_result
         actual_result = forward_laplacian(fn)(*args)
     assert isinstance(actual_result.jacobian, expected_jacobian)
-    check_with_brute_force(fn, *args, actual_result=actual_result, rtol=rtol, atol=atol)
+    check_with_brute_force(
+        fn, *args, actual_result=actual_result, rtol=rtol, atol=atol, jit=jit
+    )
     return actual_result
 
 
@@ -124,6 +137,7 @@ def check_with_brute_force(
     actual_result: LapTuple | None = None,
     rtol=1e-5,
     atol=1e-10,
+    jit: bool = False,
 ):
     """Check ``forward_laplacian(fn)(*args)`` against the dense chain rule.
 
@@ -132,7 +146,10 @@ def check_with_brute_force(
     already a ``LapTuple``, remaining plain arrays are constants.
 
     When ``actual_result`` is provided, compare that precomputed result against
-    the oracle instead of rerunning ``forward_laplacian``.
+    the oracle instead of rerunning ``forward_laplacian``. Pass ``jit=True``
+    for large multi-op functions (such as neural wavefunctions) where fusing
+    the forward-Laplacian and oracle graphs into one XLA compilation avoids
+    per-primitive overhead.
 
     Current limitations (use direct assertions instead):
     - nested PyTree container inputs with selectively seeded leaves
@@ -140,6 +157,20 @@ def check_with_brute_force(
     - batched ``vmap`` / ``shard_map`` layouts that only expose ``.laplacian``
     """
     if actual_result is None:
+        if jit:
+            actual_result, expected = jax.jit(
+                lambda *a: (
+                    forward_laplacian(fn)(*a),
+                    brute_force_oracle(fn, *a, expected_fn=expected_fn),
+                )
+            )(*args)
+            assert_laptuple_allclose(actual_result, expected, rtol=rtol, atol=atol)
+            return
         actual_result = forward_laplacian(fn)(*args)
-    expected = brute_force_oracle(fn, *args, expected_fn=expected_fn)
+    if jit:
+        expected = jax.jit(
+            lambda *a: brute_force_oracle(fn, *a, expected_fn=expected_fn)
+        )(*args)
+    else:
+        expected = brute_force_oracle(fn, *args, expected_fn=expected_fn)
     assert_laptuple_allclose(actual_result, expected, rtol=rtol, atol=atol)

@@ -141,10 +141,16 @@ class TestComponentPrecisionBoundaries:
                 )
                 return attention + x
 
-        actual = jax.jit(forward_laplacian(evaluate))(
-            make_laplacian_input(features, sparse_axis=sparse_axis)
-        )
-        reference = jax.jit(lambda x: brute_force_oracle(evaluate, x))(features)
+        @jax.jit
+        def run(x: jnp.ndarray):
+            return (
+                forward_laplacian(evaluate)(
+                    make_laplacian_input(x, sparse_axis=sparse_axis)
+                ),
+                brute_force_oracle(evaluate, x),
+            )
+
+        actual, reference = run(features)
         assert (
             actual.x.dtype
             == actual.dense_jacobian.dtype
@@ -205,19 +211,24 @@ class TestWavefunctionPrecisionContract:
             jnp.zeros((1, 3)),
             jnp.array([2.0]),
         )
-        params = wf.init_params(data, jax.random.key(0))
 
-        np.testing.assert_array_equal(
-            wf.logpsi(params, data), wf.logpsi(params, data, precision="fp16_jac")
+        @jax.jit
+        def run(d, key):
+            p = wf.init_params(d, key)
+            return (
+                wf.logpsi(p, d),
+                wf.logpsi(p, d, precision="fp16_jac"),
+                wf.logpsi(p, d, precision="fp16_mixed"),
+                base.logpsi(p, d),
+                wf.orbitals(p, d, precision="fp16_mixed"),
+            )
+
+        default_val, jac_val, mixed_val, base_val, orbitals = run(
+            data, jax.random.key(0)
         )
-        np.testing.assert_allclose(
-            jax.jit(wf.logpsi, static_argnames=("precision",))(
-                params, data, precision="fp16_mixed"
-            ),
-            jax.jit(base.logpsi)(params, data) + 2 * jnp.log(2.0),
-            rtol=1e-6,
-        )
-        assert wf.orbitals(params, data, precision="fp16_mixed").shape == (1, 2, 2)
+        np.testing.assert_array_equal(default_val, jac_val)
+        np.testing.assert_allclose(mixed_val, base_val + 2 * jnp.log(2.0), rtol=1e-6)
+        assert orbitals.shape == (1, 2, 2)
 
     @pytest.mark.requires_x64
     def test_fp16_modes_cap_output_dtype_without_mutating_master_params(self) -> None:
@@ -235,18 +246,27 @@ class TestWavefunctionPrecisionContract:
             jnp.zeros((1, 3), dtype=jnp.float64),
             jnp.array([2.0], dtype=jnp.float64),
         )
-        params = jax.tree.map(
-            lambda v: v.astype(jnp.float64), wf.init_params(data, jax.random.key(0))
-        )
+        params = jax.jit(
+            lambda d, k: jax.tree.map(
+                lambda v: v.astype(jnp.float64), wf.init_params(d, k)
+            )
+        )(data, jax.random.key(0))
         original = jax.tree.map(np.copy, params)
 
-        for precision, expected_dtype in (
-            ("standard", jnp.float64),
-            ("fp16_jac", jnp.float32),
-            ("fp16_mixed", jnp.float32),
+        @jax.jit
+        def run(p, d):
+            return (
+                wf.evaluate(p, d, precision="standard")["abs_logdets"],
+                wf.evaluate(p, d, precision="fp16_jac")["abs_logdets"],
+                wf.evaluate(p, d, precision="fp16_mixed")["abs_logdets"],
+            )
+
+        for abs_logdets, expected_dtype in zip(
+            run(params, data),
+            (jnp.float64, jnp.float32, jnp.float32),
+            strict=True,
         ):
-            output = wf.evaluate(params, data, precision=precision)
-            assert output["abs_logdets"].dtype == expected_dtype
+            assert abs_logdets.dtype == expected_dtype
 
         for before, after in zip(
             jax.tree.leaves(original), jax.tree.leaves(params), strict=True
@@ -264,21 +284,37 @@ def _assert_precision_primal_and_derivatives(
     lap_atol: float = 1e-2,
 ) -> None:
     """Verify primal values and derivatives for fp16_jac and fp16_mixed."""
-    primal_input = make_input(electrons)
-    seeded = make_input(make_laplacian_input(electrons, sparse_axis=0))
 
-    standard_primal = jax.jit(lambda p, x: eval_fn(p, x, precision="standard"))(
-        params, primal_input
-    )
-    standard = jax.jit(forward_laplacian(eval_fn, precision="standard"))(params, seeded)
+    @jax.jit
+    def evaluate_all(p: Any, x: jnp.ndarray):
+        primal_input = make_input(x)
+        seeded = make_input(make_laplacian_input(x, sparse_axis=0))
+        return (
+            eval_fn(p, primal_input, precision="standard"),
+            forward_laplacian(eval_fn, precision="standard")(p, seeded),
+            eval_fn(p, primal_input, precision="fp16_jac"),
+            forward_laplacian(eval_fn, precision="fp16_jac")(p, seeded),
+            eval_fn(p, primal_input, precision="fp16_mixed"),
+            forward_laplacian(eval_fn, precision="fp16_mixed")(p, seeded),
+            brute_force_oracle(
+                lambda pos: eval_fn(p, make_input(pos), precision="fp16_mixed"), x
+            ),
+        )
+
+    (
+        standard_primal,
+        standard,
+        jac_primal,
+        jac_lap,
+        mixed_primal,
+        mixed_lap,
+        mixed_oracle,
+    ) = evaluate_all(params, electrons)
+
     np.testing.assert_allclose(standard.x, standard_primal, rtol=1e-6, atol=1e-6)
 
     # 1. fp16_jac: FP32 forward pass + scaled FP16 Jacobian contractions.
     # Primal matches standard FP32; derivatives use scaled FP16 contractions.
-    jac_primal = jax.jit(lambda p, x: eval_fn(p, x, precision="fp16_jac"))(
-        params, primal_input
-    )
-    jac_lap = jax.jit(forward_laplacian(eval_fn, precision="fp16_jac"))(params, seeded)
     assert jac_lap.x.dtype == standard.x.dtype
     np.testing.assert_allclose(jac_primal, standard_primal, rtol=1e-6, atol=1e-6)
     np.testing.assert_allclose(jac_lap.x, jac_primal, rtol=1e-6, atol=1e-6)
@@ -294,18 +330,6 @@ def _assert_precision_primal_and_derivatives(
     # 2. fp16_mixed: FP16 backbone/orbital projections + scaled FP16 contractions.
     # Primal and derivatives match the brute-force oracle of the fp16_mixed function
     # tightly, and remain close to the standard FP32 evaluation.
-    mixed_primal = jax.jit(lambda p, x: eval_fn(p, x, precision="fp16_mixed"))(
-        params, primal_input
-    )
-    mixed_lap = jax.jit(forward_laplacian(eval_fn, precision="fp16_mixed"))(
-        params, seeded
-    )
-    mixed_oracle = jax.jit(
-        lambda p, x: brute_force_oracle(
-            lambda pos: eval_fn(p, make_input(pos), precision="fp16_mixed"),
-            x,
-        )
-    )(params, electrons)
     assert mixed_lap.x.dtype == standard.x.dtype
     assert not np.array_equal(mixed_primal, standard_primal)
     assert not np.array_equal(mixed_lap.dense_jacobian, standard.dense_jacobian)
@@ -370,7 +394,7 @@ class TestWavefunctionPrecisionEvaluation:
             jnp.zeros((1, 3)),
             jnp.array([2.0]),
         )
-        params = wf.init_params(data, jax.random.key(0))
+        params = jax.jit(wf.init_params)(data, jax.random.key(0))
         _assert_precision_primal_and_derivatives(
             wf.logpsi,
             params,
@@ -396,12 +420,11 @@ class TestWavefunctionPrecisionEvaluation:
             primitive_atoms=jnp.zeros((1, 3), dtype=jnp.float32),
             charges=jnp.array([2.0], dtype=jnp.float32),
         )
-        params = solid_wf.init_params(solid_data, jax.random.key(0))
-        assert solid_wf.orbitals(params, solid_data, precision="fp16_mixed").shape == (
-            1,
-            2,
-            2,
-        )
+        params = jax.jit(solid_wf.init_params)(solid_data, jax.random.key(0))
+        orbitals = jax.jit(
+            lambda p, d: solid_wf.orbitals(p, d, precision="fp16_mixed")
+        )(params, solid_data)
+        assert orbitals.shape == (1, 2, 2)
         _assert_precision_primal_and_derivatives(
             solid_wf.logpsi,
             params,
@@ -426,13 +449,14 @@ class TestWavefunctionPrecisionEvaluation:
         )
         electrons = jnp.array([[0.7, 0.2], [1.4, -0.9]], dtype=jnp.float32)
         hall_data = HallData(electrons=electrons)
-        mhpo_params = mhpo_wf.init_params(hall_data, jax.random.key(0))
-        np.testing.assert_allclose(
-            mhpo_wf.logpsi(mhpo_params, hall_data, precision="fp16_mixed"),
-            mhpo_wf.logpsi(mhpo_params, hall_data, precision="standard"),
-            rtol=5e-3,
-            atol=5e-3,
-        )
+        mhpo_params = jax.jit(mhpo_wf.init_params)(hall_data, jax.random.key(0))
+        mixed_lp, std_lp = jax.jit(
+            lambda p, d: (
+                mhpo_wf.logpsi(p, d, precision="fp16_mixed"),
+                mhpo_wf.logpsi(p, d, precision="standard"),
+            )
+        )(mhpo_params, hall_data)
+        np.testing.assert_allclose(mixed_lp, std_lp, rtol=5e-3, atol=5e-3)
         plane, is_north = stereographic_coordinates(electrons)
 
         def spinor_eval(p: Any, x: jnp.ndarray, *, precision: str | None = None):

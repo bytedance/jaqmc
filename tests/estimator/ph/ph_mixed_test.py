@@ -64,16 +64,16 @@ def test_mixed_ph_ecp_all_electron_path_is_finite():
     total = TotalEnergy()
 
     ph.init(data, rng)
-    ph_stats, _ = ph.evaluate_single_walker({}, data, {}, None, rng)
     ecp.init(data, rng)
-    ecp_stats, _ = ecp.evaluate_single_walker({}, data, ph_stats, None, rng)
-    total_stats, _ = total.evaluate_single_walker(
-        {},
-        data,
-        {**ph_stats, **ecp_stats},
-        None,
-        rng,
-    )
+
+    @jax.jit
+    def run(d):
+        ph_s, _ = ph.evaluate_single_walker({}, d, {}, None, rng)
+        ecp_s, _ = ecp.evaluate_single_walker({}, d, ph_s, None, rng)
+        tot_s, _ = total.evaluate_single_walker({}, d, {**ph_s, **ecp_s}, None, rng)
+        return ph_s, ecp_s, tot_s
+
+    ph_stats, ecp_stats, total_stats = run(data)
 
     for value in (
         ph_stats["energy:kinetic"],

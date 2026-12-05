@@ -18,6 +18,7 @@ from jaqmc.app.molecule.wavefunction.ferminet import FermiNetWavefunction
 from jaqmc.app.molecule.wavefunction.lapnet import LapNetWavefunction
 from jaqmc.app.molecule.wavefunction.psiformer import PsiformerWavefunction
 from jaqmc.utils.atomic import PretrainLossEstimator, make_pretrain_loss
+from tests.estimator.helpers import eval_single_walker
 
 TEST_KEY = jax.random.key(42)
 
@@ -86,7 +87,7 @@ class TestPretrainOrbitalShape:
         data = make_test_data(nspins)
         params = wf.init_params(data, TEST_KEY)
 
-        orbitals = wf.orbitals(params, data)
+        orbitals = jax.jit(wf.orbitals)(params, data)
         assert orbitals.shape == (ndets, n_electrons, n_electrons)
 
     @pytest.mark.parametrize("wf_type", ["ferminet", "psiformer", "lapnet"])
@@ -114,9 +115,7 @@ class TestPretrainOrbitalShape:
         )
         loss_estimator.init(data, TEST_KEY)
         assert isinstance(loss_estimator, PretrainLossEstimator)
-        stats, _ = loss_estimator.evaluate_single_walker(
-            params, data, {}, None, TEST_KEY
-        )
+        stats, _ = eval_single_walker(loss_estimator, params, data, rngs=TEST_KEY)
 
         assert jnp.isfinite(stats["aux:loss:pretrain"])
         assert stats["aux:loss:pretrain"] > 0, (
