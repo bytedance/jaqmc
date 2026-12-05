@@ -143,7 +143,7 @@ def run_distributed_test(run, num_processes, tmp_path, mode="cpu"):
     [run_hydrogen_atom, run_molecule, run_solid],
 )
 @pytest.mark.parametrize(
-    "num_processes, mode",
+    ("num_processes", "mode"),
     [(2, "cpu"), (2, "gpu")],
 )
 def test_distributed_training(tmp_path: Path, run, num_processes, mode):

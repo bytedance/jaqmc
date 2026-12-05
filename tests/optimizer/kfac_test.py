@@ -679,7 +679,7 @@ def test_flax_layernorm_registration_under_vmap(x64_mode, example_shape, batched
     [EnvelopeType.isotropic, EnvelopeType.abs_isotropic, EnvelopeType.diagonal],
 )
 @pytest.mark.parametrize(
-    "orbitals_spin_split,env_keys",
+    ("orbitals_spin_split", "env_keys"),
     [
         (False, ["_env"]),
         (True, ["_env_up", "_env_down"]),

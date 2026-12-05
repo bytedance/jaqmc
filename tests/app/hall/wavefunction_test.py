@@ -274,7 +274,7 @@ class TestFree:
 
 
 LAUGHLIN_STATES = pytest.mark.parametrize(
-    "nelec,Q,excitation_lz,flux_per_elec",
+    ("nelec", "Q", "excitation_lz", "flux_per_elec"),
     [
         (3, 3, 0, 1),
         (4, 4.5, 0, 1),

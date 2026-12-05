@@ -36,7 +36,9 @@ def test_core_catalog_integrity() -> None:
 
     for key, c in catalog.items():
         assert c.key == key
-        assert c.key and c.title and c.bibtex
+        assert c.key
+        assert c.title
+        assert c.bibtex
         first_line = c.bibtex.splitlines()[0]
         assert re.fullmatch(rf"@[a-z]+\{{{re.escape(c.key)},", first_line), (
             f"BibTeX header {first_line!r} does not match key {c.key!r}"

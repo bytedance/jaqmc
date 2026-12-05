@@ -10,7 +10,7 @@ from jaqmc.writer.console import ConsoleWriter
 
 
 @pytest.mark.parametrize(
-    "optimizer,lr",
+    ("optimizer", "lr"),
     [
         ("optax:adam", 0.05),
         ("kfac", 0.5),

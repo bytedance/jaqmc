@@ -80,7 +80,7 @@ def _expected_s2_constant_wf(n_up, n_down):
 
 
 @pytest.mark.parametrize(
-    "n_up,n_down",
+    ("n_up", "n_down"),
     [
         pytest.param(1, 1, id="1up-1down"),
         pytest.param(2, 1, id="2up-1down"),
@@ -272,7 +272,7 @@ def test_single_electron_mode_cycles_minority_electrons_and_averages_to_full():
 
 
 @pytest.mark.parametrize(
-    "n_up,n_down", [(1, 1), (2, 1)], ids=["singlet_sz0", "doublet_sz_half"]
+    ("n_up", "n_down"), [(1, 1), (2, 1)], ids=["singlet_sz0", "doublet_sz_half"]
 )
 @pytest.mark.parametrize("mode", ["full", "single_electron"])
 @pytest.mark.parametrize("complex_wf", [False, True], ids=["real_wf", "complex_wf"])

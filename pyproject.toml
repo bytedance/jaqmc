@@ -164,6 +164,11 @@ select = [
     "NPY",             # numpy rules
     "duplicate-class-field-definition",
     "non-unique-enums",
+    # Targeted pytest rules
+    "pytest-parametrize-names-wrong-type",
+    "pytest-assert-always-false",
+    "pytest-assert-in-except",
+    "pytest-composite-assertion",
     "PLW", "PLE",      # pylint rules
 ]
 ignore = [

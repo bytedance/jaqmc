@@ -79,7 +79,9 @@ class TestPretrainOrbitalShape:
     """Tests for orbital shape compatibility with pretraining."""
 
     @pytest.mark.parametrize("wf_type", ["ferminet", "psiformer", "lapnet"])
-    @pytest.mark.parametrize("nspins,ndets", [((2, 1), 4), ((1, 1), 8), ((3, 2), 4)])
+    @pytest.mark.parametrize(
+        ("nspins", "ndets"), [((2, 1), 4), ((1, 1), 8), ((3, 2), 4)]
+    )
     def test_orbital_shape(self, wf_type, nspins, ndets):
         """Test wavefunctions produce orbitals of shape (ndets, N, N)."""
         n_electrons = sum(nspins)
