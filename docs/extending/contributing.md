@@ -52,7 +52,7 @@ Repository architecture, code style, docstring, testing, and documentation stand
 [Ruff](https://docs.astral.sh/ruff/) enforces formatting, import sorting, and lint rules, while [Mypy](https://mypy.readthedocs.io/) checks static types.
 
 - **License headers.** Every Python file begins with the Apache-2.0 header. The pre-commit hook inserts this header automatically on new `.py` files.
-- **Lint rules.** Ruff errors should be resolved in code rather than suppressed with `# noqa` comments.
+- **Lint rules.** Ruff errors should be resolved in code rather than suppressed with `# ruff: ignore` comments.
 - **Type annotations.** New functions, methods, and dataclass fields require standard Python 3.12+ type annotations without `from __future__ import annotations`, which stringizes field types at runtime and breaks configuration schema resolution.
 
 ## Docstrings
