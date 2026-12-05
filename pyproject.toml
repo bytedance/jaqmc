@@ -151,7 +151,7 @@ allowed-confusables = ["–"]
 select = [
     "F", "E", "W",     # pyflakes and pycodestyle
     "D", "DOC",        # pydocstyle and pydoclint
-    "G", "LOG",        # logging rules
+    "G", "LOG", "T20", # logging and print rules
     "RUF",             # ruff rules
     "I", "ICN", "TID", # isort and import conventions
     "CPY",             # copyright header
@@ -191,6 +191,8 @@ ignore = [
     "DOC",
     "lambda-assignment",
 ]
+"docs/_static/**/*.py" = ["T20"]
+"**/examples/**/*.py" = ["T20"]
 
 [tool.ruff.lint.flake8-import-conventions]
 banned-from = [

@@ -7,6 +7,7 @@ import io
 import multiprocessing
 import operator
 import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -95,7 +96,7 @@ def worker_fn(run, distributed_config, save_path, queue, env_vars):
         except Exception as e:
             import traceback
 
-            print(f"Worker {process_id} failed: {e}")
+            sys.stderr.write(f"Worker {process_id} failed: {e}\n")
             traceback.print_exc()
             exit_code = 1
 
@@ -158,9 +159,10 @@ def test_distributed_training(tmp_path: Path, run, num_processes, mode):
 
     for process_id, exit_code, output in results:
         if exit_code != 0:
-            print(f"\n=== Process {process_id} output ===")
-            print(output)
-            pytest.fail(f"Process {process_id} failed with exit code {exit_code}")
+            pytest.fail(
+                f"Process {process_id} failed with exit code {exit_code}\n"
+                f"=== Process {process_id} output ===\n{output}"
+            )
 
     # Verification
     ckpts = list(tmp_path.glob("train_ckpt_*.npz"))

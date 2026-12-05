@@ -357,9 +357,10 @@ def test_process_allgather_distributed_two_processes(mode: str):
     # Verify exit codes and output
     for process_id, exit_code, output, _ in results:
         if exit_code != 0:
-            print(f"\n=== Process {process_id} output ===")
-            print(output)
-            pytest.fail(f"Process {process_id} failed with exit code {exit_code}")
+            pytest.fail(
+                f"Process {process_id} failed with exit code {exit_code}\n"
+                f"=== Process {process_id} output ===\n{output}"
+            )
 
     for _, _, _, gathered_list in results:
         assert len(gathered_list) == len(test_arrays)
