@@ -159,6 +159,11 @@ select = [
     "FURB", "UP",      # modernize code
     "SIM", "C90",      # simplify code
     "B",               # flake8-bugbear
+    "ISC",             # implicit string concatenation
+    "PGH",             # type-ignore and noqa rules
+    "NPY",             # numpy rules
+    "duplicate-class-field-definition",
+    "non-unique-enums",
     "PLW", "PLE",      # pylint rules
 ]
 ignore = [

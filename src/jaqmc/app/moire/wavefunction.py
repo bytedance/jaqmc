@@ -524,7 +524,7 @@ class MoireWavefunction(Wavefunction[MoireData, ComplexLogDetOutput]):
         Returns:
             Tuple ``(phi, chi, phi0)`` from :meth:`get_layer_components`.
         """
-        return self.apply(params, data, method=self.get_layer_components)  # type: ignore
+        return self.apply(params, data, method=self.get_layer_components)  # type: ignore[arg-type, return-value]
 
     def orbitals(self, params: Params, data: MoireData) -> jnp.ndarray:
         """Evaluates the orbital matrix for the given parameters and data.
@@ -538,7 +538,7 @@ class MoireWavefunction(Wavefunction[MoireData, ComplexLogDetOutput]):
             nelec_total)``. For momentum-resolved multiphase orbitals, the
             determinant axis also includes translation sectors.
         """
-        return self.apply(params, data, method=self.get_orbitals)  # type: ignore
+        return self.apply(params, data, method=self.get_orbitals)  # type: ignore[arg-type, return-value]
 
     def logpsi(
         self, params: Params, data: MoireData, *, precision: str | None = None

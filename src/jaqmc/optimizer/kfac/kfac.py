@@ -215,7 +215,7 @@ class KFACOptimizer:
             auto_register_kwargs=dict(graph_patterns=make_graph_patterns()),
             # The default batch_size_extractor is not smart enough. Since we already
             # know the batch_size now, we just hard code it into the preconditioner.
-            batch_size_extractor=lambda batched_data: batched_data.batch_size,  # type: ignore
+            batch_size_extractor=lambda batched_data: batched_data.batch_size,  # type: ignore[attr-defined]
         )
         patch_block_diagonal_curvature(self._preconditioner.estimator)
         # We have to put the scale_by_learning_rate in front of the preconditioner,

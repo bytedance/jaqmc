@@ -73,7 +73,7 @@ class HallWavefunction(Wavefunction[HallData, ComplexWFOutput], ABC):
             raise ValueError(
                 f"{type(self).__name__} does not support precision mode {precision!r}."
             )
-        return self.apply(params, u, v, method=self._logpsi_from_spinor)  # type: ignore
+        return self.apply(params, u, v, method=self._logpsi_from_spinor)  # type: ignore[arg-type, return-value]
 
     @nn.nowrap
     def logpsi(

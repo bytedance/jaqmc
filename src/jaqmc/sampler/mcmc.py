@@ -104,6 +104,7 @@ class MCMCSampler(SamplerLike[MCMCState]):
         rngs: PRNGKey,
         log_prob_1: jnp.ndarray,
         num_accepts: jnp.ndarray,
+        *,
         stddev: float | jnp.ndarray = 0.02,
     ) -> tuple[StateT, PRNGKey, jnp.ndarray, jnp.ndarray]:
         """Performs one Metropolis-Hastings step using an all-electron move.
@@ -177,7 +178,7 @@ class MCMCSampler(SamplerLike[MCMCState]):
         data, _, _, num_accepts = lax.fori_loop(
             0,
             self.steps,
-            lambda _, x: self._mh_update(batch_log_prob, *x, stddev=state.stddev),  # type: ignore
+            lambda _, x: self._mh_update(batch_log_prob, *x, stddev=state.stddev),
             (data, rngs, logprob, num_accepts),
         )
         pmove = jnp.sum(num_accepts) / (self.steps * logprob.shape[0])

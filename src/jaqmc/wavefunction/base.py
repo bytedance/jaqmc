@@ -149,7 +149,7 @@ class Wavefunction[DataT: Data, OutputT](
             raise ValueError(
                 f"{type(self).__name__} does not support precision mode {precision!r}."
             )
-        return self.apply(params, data)  # type: ignore
+        return self.apply(params, data)  # type: ignore[arg-type, return-value]
 
     @classmethod
     def __init_subclass__(cls):
