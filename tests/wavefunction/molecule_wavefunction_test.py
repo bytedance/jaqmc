@@ -46,18 +46,36 @@ def make_test_data(nspins: tuple[int, int], key: jax.Array = TEST_KEY) -> Molecu
     )
 
 
+TINY_FERMINET_KWARGS: dict[str, Any] = {
+    "ndets": 2,
+    "hidden_dims_single": [8],
+    "hidden_dims_double": [4],
+}
+TINY_PSIFORMER_KWARGS: dict[str, Any] = {
+    "ndets": 2,
+    "num_layers": 1,
+    "num_heads": 2,
+    "heads_dim": 8,
+    "mlp_hidden_dims": [8],
+}
+TINY_LAPNET_KWARGS: dict[str, Any] = {
+    "ndets": 2,
+    "num_layers": 1,
+    "num_heads": 2,
+    "heads_dim": 8,
+    "num_local_updates": 1,
+}
+
+
 class TestAntisymmetry:
     """Tests for wavefunction antisymmetry under electron permutation."""
 
     @pytest.mark.parametrize(
         "wf_cls,wf_kwargs",
         [
-            (FermiNetWavefunction, {}),
-            (PsiformerWavefunction, {}),
-            (
-                LapNetWavefunction,
-                {"num_layers": 1, "num_heads": 2, "heads_dim": 8, "ndets": 4},
-            ),
+            (FermiNetWavefunction, TINY_FERMINET_KWARGS),
+            (PsiformerWavefunction, TINY_PSIFORMER_KWARGS),
+            (LapNetWavefunction, TINY_LAPNET_KWARGS),
         ],
         ids=["ferminet", "psiformer", "lapnet"],
     )
@@ -81,12 +99,9 @@ class TestAntisymmetry:
     @pytest.mark.parametrize(
         "wf_cls,wf_kwargs",
         [
-            (FermiNetWavefunction, {}),
-            (PsiformerWavefunction, {}),
-            (
-                LapNetWavefunction,
-                {"num_layers": 1, "num_heads": 2, "heads_dim": 8, "ndets": 4},
-            ),
+            (FermiNetWavefunction, TINY_FERMINET_KWARGS),
+            (PsiformerWavefunction, TINY_PSIFORMER_KWARGS),
+            (LapNetWavefunction, TINY_LAPNET_KWARGS),
         ],
         ids=["ferminet", "psiformer", "lapnet"],
     )
@@ -145,23 +160,23 @@ class TestEdgeCases:
             (
                 PsiformerWavefunction,
                 (1, 0),
-                {"ndets": 4, "jastrow": PsiformerJastrowType.SIMPLE_EE},
+                {**TINY_PSIFORMER_KWARGS, "jastrow": PsiformerJastrowType.SIMPLE_EE},
             ),
-            (FermiNetWavefunction, (1, 0), {"ndets": 4}),
+            (FermiNetWavefunction, (1, 0), TINY_FERMINET_KWARGS),
             (
                 LapNetWavefunction,
                 (1, 0),
-                {"ndets": 4, "num_layers": 1, "num_heads": 2, "heads_dim": 8},
+                TINY_LAPNET_KWARGS,
             ),
             (
                 PsiformerWavefunction,
                 (0, 2),
-                {"ndets": 4, "jastrow": PsiformerJastrowType.SIMPLE_EE},
+                {**TINY_PSIFORMER_KWARGS, "jastrow": PsiformerJastrowType.SIMPLE_EE},
             ),
             (
                 LapNetWavefunction,
                 (0, 2),
-                {"ndets": 4, "num_layers": 1, "num_heads": 2, "heads_dim": 8},
+                TINY_LAPNET_KWARGS,
             ),
         ],
         ids=[
@@ -191,7 +206,7 @@ class TestGradientFlow:
                 PsiformerWavefunction,
                 (2, 1),
                 {
-                    "ndets": 4,
+                    **TINY_PSIFORMER_KWARGS,
                     "jastrow": PsiformerJastrowType.SIMPLE_EE,
                     "orbitals_spin_split": False,
                 },
@@ -200,21 +215,26 @@ class TestGradientFlow:
                 PsiformerWavefunction,
                 (2, 1),
                 {
-                    "ndets": 4,
+                    **TINY_PSIFORMER_KWARGS,
                     "jastrow": PsiformerJastrowType.SIMPLE_EE,
                     "orbitals_spin_split": True,
                 },
             ),
-            (FermiNetWavefunction, (2, 1), {"ndets": 4, "orbitals_spin_split": False}),
-            (FermiNetWavefunction, (2, 1), {"ndets": 4, "orbitals_spin_split": True}),
+            (
+                FermiNetWavefunction,
+                (2, 1),
+                {**TINY_FERMINET_KWARGS, "orbitals_spin_split": False},
+            ),
+            (
+                FermiNetWavefunction,
+                (2, 1),
+                {**TINY_FERMINET_KWARGS, "orbitals_spin_split": True},
+            ),
             (
                 LapNetWavefunction,
                 (2, 1),
                 {
-                    "ndets": 4,
-                    "num_layers": 1,
-                    "num_heads": 2,
-                    "heads_dim": 8,
+                    **TINY_LAPNET_KWARGS,
                     "jastrow": LapNetJastrowType.SIMPLE_EE,
                 },
             ),
@@ -246,7 +266,9 @@ class TestGradientFlow:
         """Test Psiformer Hessian (second derivatives) is finite."""
         nspins = (2, 1)
         wf = PsiformerWavefunction(
-            nspins=nspins, ndets=4, jastrow=PsiformerJastrowType.SIMPLE_EE
+            nspins=nspins,
+            **TINY_PSIFORMER_KWARGS,
+            jastrow=PsiformerJastrowType.SIMPLE_EE,
         )
         data = make_test_data(nspins)
         params = wf.init_params(data, TEST_KEY)
@@ -263,10 +285,7 @@ class TestGradientFlow:
         nspins = (2, 1)
         wf = LapNetWavefunction(
             nspins=nspins,
-            ndets=4,
-            num_layers=1,
-            num_heads=2,
-            heads_dim=8,
+            **TINY_LAPNET_KWARGS,
             jastrow=LapNetJastrowType.SIMPLE_EE,
         )
         data = make_test_data(nspins)

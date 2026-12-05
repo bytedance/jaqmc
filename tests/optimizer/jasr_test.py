@@ -761,8 +761,8 @@ def test_multi_device_parity(complex, mode, chunk_size):
     if n_devices < 2:
         pytest.skip("need >=2 devices for pmap parity test")
 
-    n_params = 300
-    n_local = 25
+    n_params = 32
+    n_local = 6
     n_batch = n_devices * n_local
     params, samples, grads = _setup_linear_case(
         n_batch=n_batch, n_params=n_params, complex=complex

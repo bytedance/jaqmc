@@ -47,9 +47,21 @@ def make_wavefunction(wf_type: str, nspins: tuple[int, int], ndets: int):
         ValueError: If wf_type is unknown.
     """
     if wf_type == "ferminet":
-        return FermiNetWavefunction(nspins=nspins, ndets=ndets)
+        return FermiNetWavefunction(
+            nspins=nspins,
+            ndets=ndets,
+            hidden_dims_single=[8],
+            hidden_dims_double=[4],
+        )
     elif wf_type == "psiformer":
-        return PsiformerWavefunction(nspins=nspins, ndets=ndets)
+        return PsiformerWavefunction(
+            nspins=nspins,
+            ndets=ndets,
+            num_layers=1,
+            num_heads=2,
+            heads_dim=8,
+            mlp_hidden_dims=[8],
+        )
     elif wf_type == "lapnet":
         return LapNetWavefunction(
             nspins=nspins,
@@ -57,6 +69,7 @@ def make_wavefunction(wf_type: str, nspins: tuple[int, int], ndets: int):
             num_layers=1,
             num_heads=2,
             heads_dim=8,
+            num_local_updates=1,
         )
     raise ValueError(f"Unknown wavefunction type: {wf_type}")
 

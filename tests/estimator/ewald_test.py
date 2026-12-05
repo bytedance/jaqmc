@@ -62,7 +62,7 @@ def get_ewald_energy(lattice, atom_coords, atom_charges, S, electron_coords):
     all_charges = jnp.concatenate([electron_charges, supercell_charges], axis=0)
 
     # Initialize Ewald Sum
-    ewald_solver = EwaldSum(supercell_lattice)
+    ewald_solver = EwaldSum(supercell_lattice, ewald_gmax=25)
 
     # Compute energy
     etot = ewald_solver.energy(all_coords, all_charges)
@@ -166,7 +166,7 @@ def test_ewald_sum_2d_is_finite_and_translation_invariant():
     lattice = jnp.asarray([[1.0, 1.0], [-1.0, 1.0]])
     coords = jnp.asarray([[0.0, 0.0], [1.0, 0.0]])
     charges = jnp.asarray([1.0, -1.0])
-    ewald = EwaldSum2D(lattice)
+    ewald = EwaldSum2D(lattice, ewald_gmax=25)
 
     energy = ewald.energy(coords, charges)
     shifted_energy = ewald.energy(coords + lattice[0], charges)
@@ -226,7 +226,7 @@ def test_simple_cubic_charge_with_uniform_background():
     lattice = jnp.eye(3)
     electron = jnp.array([[0.137, 0.271, 0.419]])
 
-    energy = EwaldSum(lattice).energy(electron, jnp.array([-1.0]))
+    energy = EwaldSum(lattice, ewald_gmax=25).energy(electron, jnp.array([-1.0]))
 
     # A point charge plus its uniform neutralizing background has energy
     # -2.837297479 / (2 L) in a simple-cubic cell of side L.

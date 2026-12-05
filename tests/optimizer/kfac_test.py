@@ -249,6 +249,8 @@ def test_constant_full_dressing_matrix_uses_generic_blocks():
     wf = MHPO(
         backbone="psiformer",
         num_layers=1,
+        num_heads=2,
+        heads_dim=4,
         dressing=DressingConfig(
             type="full",
             degree=2,
