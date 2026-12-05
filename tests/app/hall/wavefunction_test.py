@@ -113,16 +113,18 @@ def _batch_eval(estimator, params, electrons):
     return jax.jit(jax.vmap(single))(electrons)
 
 
-def _kinetic_near_pole(estimator, params, electrons, theta):
-    """Local kinetic energies with electron 0 at ``theta`` over probe phis."""
-    local_energies = []
-    for phi in (0.0, 1.3, -2.1):
-        near_pole = electrons.at[0].set(jnp.array([theta, phi]))
-        stats, _ = estimator.evaluate_single_walker(
-            params, HallData(electrons=near_pole), {}, None, jax.random.key(0)
-        )
-        local_energies.append(stats["energy:kinetic"])
-    return np.asarray(local_energies)
+def _kinetic_near_pole(estimator, params, electrons, thetas):
+    """Local kinetic energies with electron 0 at each ``theta`` over probe phis."""
+    phis = (0.0, 1.3, -2.1)
+    probes = jnp.stack(
+        [
+            electrons.at[0].set(jnp.array([theta, phi]))
+            for theta in thetas
+            for phi in phis
+        ]
+    )
+    stats = _batch_eval(estimator, params, probes)
+    return np.asarray(stats["energy:kinetic"]).reshape(len(thetas), len(phis))
 
 
 FULL_DRESSING = DressingConfig(type="full", degree=2)
@@ -343,8 +345,9 @@ class TestLaughlin:
             f_log_psi_from_spinor=wf.logpsi_from_spinor,
         )
 
-        for theta in (1e-3, 1e-5, 1e-7):
-            local_energies = _kinetic_near_pole(estimator, params, electrons, theta)
+        for local_energies in _kinetic_near_pole(
+            estimator, params, electrons, (1e-3, 1e-5, 1e-7)
+        ):
             assert np.all(np.isfinite(local_energies))
             np.testing.assert_allclose(local_energies, nelec / 2, rtol=0, atol=5e-6)
             np.testing.assert_allclose(
@@ -370,12 +373,13 @@ class TestMHPO:
             f_log_psi_from_spinor=wf.logpsi_from_spinor,
         )
 
-        control = _kinetic_near_pole(estimator, params, electrons, 1e-3)
+        control, *near_pole_energies = _kinetic_near_pole(
+            estimator, params, electrons, (1e-3, 1e-5, 1e-7)
+        )
         assert np.all(np.isfinite(control))
         assert np.max(np.abs(control)) < 15
 
-        for theta in (1e-5, 1e-7):
-            local_energies = _kinetic_near_pole(estimator, params, electrons, theta)
+        for local_energies in near_pole_energies:
             assert np.all(np.isfinite(local_energies))
             np.testing.assert_allclose(local_energies, control, rtol=0, atol=5e-2)
             np.testing.assert_allclose(
