@@ -79,7 +79,7 @@ class AtomicSystemConfig:
                 f"Pseudopotential is specified for elements {unused_pp} but not used."
             )
 
-        for atom, init in zip(self.atoms, self.per_atom_init):
+        for atom, init in zip(self.atoms, self.per_atom_init, strict=True):
             local_electron_count = atom.charge - init.local_charge
             if local_electron_count < 0:
                 raise ValueError(

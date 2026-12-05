@@ -264,7 +264,9 @@ class MoireWavefunction(Wavefunction[MoireData, ComplexLogDetOutput]):
             distance_type=self.distance_type,
             sym_type=self.sym_type,
         )
-        hidden_dims = list(zip(self.hidden_dims_single, self.hidden_dims_double))
+        hidden_dims = list(
+            zip(self.hidden_dims_single, self.hidden_dims_double, strict=True)
+        )
         self.backbone_layer = FermiLayers(self.nspins, hidden_dims)
         # One (real, imag) orbital head per moire layer. Preserve the historical
         # 1-based ``{real,imag}_orbital_layer_{n}`` outer parameter names.
@@ -350,7 +352,7 @@ class MoireWavefunction(Wavefunction[MoireData, ComplexLogDetOutput]):
         return tuple(
             jnp.transpose(real_layer(h_one) + 1j * imag_layer(h_one), (1, 0, 2))
             for real_layer, imag_layer in zip(
-                self.real_orbital_layers, self.imag_orbital_layers
+                self.real_orbital_layers, self.imag_orbital_layers, strict=True
             )
         )
 

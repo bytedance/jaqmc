@@ -66,7 +66,10 @@ def test_nested_contraction_scopes_are_call_order_invariant() -> None:
             np.testing.assert_array_equal(result.laplacian, 4 * jnp.eye(2))
 
 
-def test_scaled_linear_dot_keeps_slice_scaling_zeros_and_fp32_laplacian() -> None:
+@pytest.mark.parametrize("tracked_is_lhs", [False, True])
+def test_scaled_linear_dot_keeps_slice_scaling_zeros_and_fp32_laplacian(
+    tracked_is_lhs: bool,
+) -> None:
     x = jnp.array([[0.312345, 0.456789], [-0.178912, 0.923456]], dtype=jnp.float32)
     weight = jnp.array([[1.234567, -0.731245], [0.431287, 1.678912]], dtype=jnp.float32)
     payload = jnp.array(
@@ -76,38 +79,34 @@ def test_scaled_linear_dot_keeps_slice_scaling_zeros_and_fp32_laplacian() -> Non
     lap = x * 0.7
     seed = LapTuple(x, jac, lap)
 
-    for tracked_is_lhs in (False, True):
+    def fn(value: jnp.ndarray) -> jnp.ndarray:
+        lhs, rhs = (value, weight) if tracked_is_lhs else (weight, value)
+        with jacobian_contraction_scope(ContractionMode.SCALED_FP16):
+            return jnp.matmul(lhs, rhs, precision=jax.lax.Precision.DEFAULT)
 
-        def fn(value: jnp.ndarray, lhs_tracked: bool = tracked_is_lhs) -> jnp.ndarray:
-            lhs, rhs = (value, weight) if lhs_tracked else (weight, value)
-            with jacobian_contraction_scope(ContractionMode.SCALED_FP16):
-                return jnp.matmul(lhs, rhs, precision=jax.lax.Precision.DEFAULT)
-
-        actual = jax.jit(forward_laplacian(fn))(seed)
-        lhs, rhs = (x, weight) if tracked_is_lhs else (weight, x)
-        expected_x = jnp.matmul(lhs, rhs, precision=jax.lax.Precision.HIGHEST)
-        expected_lap = jnp.matmul(
-            lap if tracked_is_lhs else weight,
-            weight if tracked_is_lhs else lap,
-            precision=jax.lax.Precision.HIGHEST,
-        )
-        expected_jac = jax.vmap(lambda d: d @ weight if tracked_is_lhs else weight @ d)(
-            jac
-        )
-        assert (
-            actual.x.dtype
-            == actual.dense_jacobian.dtype
-            == actual.laplacian.dtype
-            == jnp.float32
-        )
-        np.testing.assert_array_equal(actual.x, expected_x)
-        np.testing.assert_array_equal(actual.laplacian, expected_lap)
-        np.testing.assert_array_equal(
-            actual.dense_jacobian[0], jnp.zeros_like(expected_jac[0])
-        )
-        assert jnp.all(actual.dense_jacobian[1] != 0)
-        np.testing.assert_allclose(actual.dense_jacobian, expected_jac, rtol=2e-3)
-        assert jnp.any(actual.dense_jacobian != expected_jac)
+    actual = jax.jit(forward_laplacian(fn))(seed)
+    lhs, rhs = (x, weight) if tracked_is_lhs else (weight, x)
+    expected_x = jnp.matmul(lhs, rhs, precision=jax.lax.Precision.HIGHEST)
+    expected_lap = jnp.matmul(
+        lap if tracked_is_lhs else weight,
+        weight if tracked_is_lhs else lap,
+        precision=jax.lax.Precision.HIGHEST,
+    )
+    expected_jac = jax.vmap(lambda d: d @ weight if tracked_is_lhs else weight @ d)(jac)
+    assert (
+        actual.x.dtype
+        == actual.dense_jacobian.dtype
+        == actual.laplacian.dtype
+        == jnp.float32
+    )
+    np.testing.assert_array_equal(actual.x, expected_x)
+    np.testing.assert_array_equal(actual.laplacian, expected_lap)
+    np.testing.assert_array_equal(
+        actual.dense_jacobian[0], jnp.zeros_like(expected_jac[0])
+    )
+    assert jnp.all(actual.dense_jacobian[1] != 0)
+    np.testing.assert_allclose(actual.dense_jacobian, expected_jac, rtol=2e-3)
+    assert jnp.any(actual.dense_jacobian != expected_jac)
 
 
 def test_scaled_fp16_handles_subnormal_and_max_finite_fp32_slices() -> None:

@@ -71,7 +71,7 @@ def _mhpo(
     flux,
     backbone="psiformer",
     orbital_readout="direct",
-    dressing=DressingConfig(),
+    dressing: DressingConfig | None = None,
 ):
     wf = MHPO(
         ndets=1,
@@ -80,7 +80,7 @@ def _mhpo(
         heads_dim=8,
         num_layers=1,
         orbital_readout=orbital_readout,
-        dressing=dressing,
+        dressing=DressingConfig() if dressing is None else dressing,
     )
     wire(
         wf,

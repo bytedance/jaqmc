@@ -124,8 +124,8 @@ def _partition_tracked_args(
         ),
     )
     mask = [isinstance(leaf, LapTuple) for leaf in leaves]
-    tracked = tuple(leaf for leaf, keep in zip(leaves, mask) if keep)
-    extra = tuple(leaf for leaf, keep in zip(leaves, mask) if not keep)
+    tracked = tuple(leaf for leaf, keep in zip(leaves, mask, strict=True) if keep)
+    extra = tuple(leaf for leaf, keep in zip(leaves, mask, strict=True) if not keep)
 
     def merge(tracked_args: Arrays, extra_args: ExtraArgs) -> Arrays:
         tracked_iter = iter(tracked_args)

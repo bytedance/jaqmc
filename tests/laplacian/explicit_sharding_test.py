@@ -27,7 +27,7 @@ except ImportError:
 
 def _explicit_mesh(*shape_names):
     """Create an explicit-mode mesh.  shape_names = ((n, 'name'), ...)."""
-    shape, names = zip(*shape_names)
+    shape, names = zip(*shape_names, strict=True)
     return jax.make_mesh(shape, names, axis_types=(AxisType.Explicit,) * len(shape))
 
 

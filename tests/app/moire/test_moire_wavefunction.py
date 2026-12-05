@@ -174,7 +174,7 @@ def test_nlayers_amplitude_matches_symmetric_phases(nlayers, exponents):
     orbitals, layer_orbitals = run(data, jax.random.key(20 + nlayers))
     expected = sum(
         phi * np.exp(1j * m * np.asarray(data.spin_coords))[None, :, None]
-        for phi, m in zip(np.asarray(layer_orbitals), exponents)
+        for phi, m in zip(np.asarray(layer_orbitals), exponents, strict=True)
     )
 
     np.testing.assert_allclose(np.asarray(orbitals), expected, atol=1e-6)

@@ -4,7 +4,7 @@
 import logging
 import re
 from dataclasses import dataclass
-from types import ModuleType
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -60,20 +60,13 @@ def test_citation_dedents_bibtex_without_global_side_effects() -> None:
 def test_load_citations_discovers_contrib_and_warns_on_errors(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    contrib_mod = ModuleType("fake_contrib_citations")
-    setattr(
-        contrib_mod,
-        "extra",
-        citation_utils.Citation(
+    contrib_mod = SimpleNamespace(
+        extra=citation_utils.Citation(
             key="doe_extra_2026",
             title="Extra Method",
             bibtex="@article{doe_extra_2026,\n  title = {Extra Method},\n}",
         ),
-    )
-    setattr(
-        contrib_mod,
-        "conflict",
-        citation_utils.Citation(
+        conflict=citation_utils.Citation(
             key=citations.jaqmc.key,
             title="Conflicting Entry",
             bibtex="@article{ren_jaqmc_2023,\n  title = {Conflict},\n}",

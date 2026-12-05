@@ -478,20 +478,20 @@ def test_local_only_rules_do_not_add_wavefunction_work() -> None:
     )
     energies = []
     four_points = ECPQuadrature.tetrahedron_4
+    calls: list[float] = []
+
+    def phase_logpsi(
+        params: Params, data: MoleculeData, *, precision: str | None = None
+    ) -> tuple[jnp.ndarray, jnp.ndarray]:
+        jax.debug.callback(lambda x: calls.append(float(x)), data.electrons[0, 0])
+        return jnp.array(1.0), -jnp.sum(jnp.array([0.1, 0.2, 0.3]) * data.electrons**2)
+
     for spec in (
         four_points,
         {"Li": four_points},
         {"Li": four_points, "H": ECPQuadrature.octahedron_50},
     ):
-        calls: list[float] = []
-
-        def phase_logpsi(
-            params: Params, data: MoleculeData, *, precision: str | None = None
-        ) -> tuple[jnp.ndarray, jnp.ndarray]:
-            jax.debug.callback(lambda x: calls.append(float(x)), data.electrons[0, 0])
-            return jnp.array(1.0), -jnp.sum(
-                jnp.array([0.1, 0.2, 0.3]) * data.electrons**2
-            )
+        calls.clear()
 
         est = ECPEnergy(
             phase_logpsi=phase_logpsi,
@@ -699,7 +699,7 @@ def test_element_rules_sharded_matches_single_walker(precision):
         )[0]["energy:ecp"]
     )
     expected = jnp.stack(
-        [single(walker, key) for walker, key in zip(np.asarray(x), keys)]
+        [single(walker, key) for walker, key in zip(np.asarray(x), keys, strict=True)]
     )
     np.testing.assert_allclose(actual, expected, atol=3e-6, rtol=3e-6)
 

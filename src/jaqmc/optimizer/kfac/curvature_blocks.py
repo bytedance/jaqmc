@@ -194,7 +194,9 @@ class NaiveDiagonal(kfac_jax.NaiveDiagonal):
         del identity_weight
         state = state.copy()
 
-        for factor, dw in zip(state.diagonal_factors, estimation_data.tangents.params):
+        for factor, dw in zip(
+            state.diagonal_factors, estimation_data.tangents.params, strict=True
+        ):
             # Take care of complex numbers
             _update_factor(
                 factor, jnp.real(dw.conj() * dw) / batch_size, ema_old, ema_new

@@ -69,7 +69,9 @@ class FermiNetWavefunction(MoleculeWavefunctionModule):
             "fp16_jac": jnp.float32,
             "fp16_mixed": jnp.float16,
         }[self.precision]
-        hidden_dims = list(zip(self.hidden_dims_single, self.hidden_dims_double))
+        hidden_dims = list(
+            zip(self.hidden_dims_single, self.hidden_dims_double, strict=True)
+        )
         self.backbone_layer = FermiLayers(
             self.nspins,
             hidden_dims,

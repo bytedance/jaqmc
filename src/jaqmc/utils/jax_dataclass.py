@@ -32,10 +32,10 @@ class JAXDataclassMeta(ABCMeta):
         def unflatten(_, children):
             if children and type(children[0]) is object:
                 x = object.__new__(cls)
-                for field, child in zip(data_fields, children):
+                for field, child in zip(data_fields, children, strict=True):
                     setattr(x, field, child)
                 return x
-            return cls(**dict(zip(data_fields, children)))
+            return cls(**dict(zip(data_fields, children, strict=True)))
 
         jax.tree_util.register_pytree_with_keys(cls, flatten_with_keys, unflatten)
         return cls

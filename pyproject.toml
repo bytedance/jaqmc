@@ -141,7 +141,7 @@ check_untyped_defs = true
 
 [tool.ruff]
 target-version = "py312"
-exclude = ["src/jaqmc_legacy", "legacy_examples"]
+exclude = ["src/jaqmc_legacy", "tests/legacy", "legacy_examples"]
 
 [tool.ruff.lint]
 # DOC rules are currently in preview
@@ -158,6 +158,7 @@ select = [
     "ERA",             # commented code
     "FURB", "UP",      # modernize code
     "SIM", "C90",      # simplify code
+    "B",               # flake8-bugbear
     "PLW", "PLE",      # pylint rules
 ]
 ignore = [
@@ -168,6 +169,11 @@ ignore = [
     "reimplemented-starmap",
     # More often noise than useful
     "too-many-statements-in-try-clause",
+    # Dynamic attribute access/mutation is sometimes required for mypy compatibility
+    "get-attr-with-constant",
+    "set-attr-with-constant",
+    # Allow rebinding state variables yielded by stateful generator loops
+    "loop-variable-overrides-iterator",
 ]
 
 [tool.ruff.lint.per-file-ignores]

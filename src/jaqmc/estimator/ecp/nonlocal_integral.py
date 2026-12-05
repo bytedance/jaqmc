@@ -176,7 +176,13 @@ def make_nonlocal_integral(
             blocks.append((full_end, upper, upper - full_end))
         for begin, end, block_width in blocks:
 
-            def eval_tile(tile_idx: jnp.ndarray, acc: jnp.ndarray) -> jnp.ndarray:
+            def eval_tile(
+                tile_idx: jnp.ndarray,
+                acc: jnp.ndarray,
+                *,
+                begin: int = begin,
+                block_width: int = block_width,
+            ) -> jnp.ndarray:
                 start = begin + tile_idx * block_width
                 t_elec, t_pos, t_weights, t_pairs = (
                     jax.lax.dynamic_slice_in_dim(x, start, block_width)

@@ -72,7 +72,7 @@ def dense_split_jvp(
     grad_y = jax.vmap(jvp_fn)(*jacobians)
     lapls = tuple(
         lap.astype(primal.dtype)
-        for lap, primal in zip(laplace_args.laplacian, laplace_args.x)
+        for lap, primal in zip(laplace_args.laplacian, laplace_args.x, strict=True)
     )
     lapl_y = jvp_fn(*lapls)
     return y, grad_y, lapl_y

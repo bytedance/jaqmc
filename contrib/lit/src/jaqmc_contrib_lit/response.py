@@ -248,7 +248,9 @@ class LITResponseFermiNet(nn.Module):
 
     def setup(self) -> None:
         self.feature_layer = MoleculeFeatures()
-        hidden_dims = list(zip(self.hidden_dims_single, self.hidden_dims_double))
+        hidden_dims = list(
+            zip(self.hidden_dims_single, self.hidden_dims_double, strict=True)
+        )
         self.backbone_layer = FermiLayers(
             self.nspins,
             hidden_dims,
