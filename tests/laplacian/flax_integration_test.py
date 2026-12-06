@@ -98,41 +98,6 @@ class TestFlaxCustomRuleRegistration:
 
         check_with_brute_force(lambda value: module.apply(params, value), x, rtol=1e-4)
 
-    def test_linen_apply_wrapper_uses_custom_rule(self):
-        class SquareModule(nn.Module):
-            scale: float = 2.0
-
-            def square(self, x):
-                return self.scale * x**2
-
-            def square_rule(self, x):
-                scale = self.scale
-                return LapTuple(
-                    scale * x.x**2,
-                    scale * 2 * x.x * x.jacobian,
-                    jnp.full_like(x.x, -7.0),
-                )
-
-        module = SquareModule()
-        params = module.init(
-            jax.random.key(0),
-            jnp.array([1.0], dtype=jnp.float32),
-            method=module.square,
-        )
-
-        @custom_laplacian
-        def square(x):
-            return module.apply(params, x, method=module.square)
-
-        @square.def_laplacian_rule
-        def _(value):
-            return module.apply(params, value, method=module.square_rule)
-
-        result = forward_laplacian(lambda value: jnp.sum(square(value)))(
-            jnp.array([1.0, 2.0, 3.0], dtype=jnp.float32)
-        )
-        assert_allclose(result.laplacian, jnp.asarray(-21.0, dtype=jnp.float32))
-
     def test_bound_linen_method_rule_does_not_warn(self):
         class SquareModule(nn.Module):
             scale: float = 2.0

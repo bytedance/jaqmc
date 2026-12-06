@@ -108,7 +108,8 @@ def test_pnanmean_weights_finite_values_across_devices():
 
     result = reduce_fn(jax.device_put(jnp.asarray(values), sharding))
 
-    np.testing.assert_allclose(result, np.nanmean(values, axis=0), equal_nan=True)
+    expected = np.array([2.0, 7.0, np.nan])
+    np.testing.assert_allclose(result, expected, equal_nan=True)
 
 
 def test_shard_rngs_and_jit_sharded_typed_keys():
