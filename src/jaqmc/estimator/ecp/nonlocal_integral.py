@@ -201,11 +201,8 @@ def make_nonlocal_integral(
             stop = jnp.minimum(points.n_active, end) if end < upper else points.n_active
             count = jnp.maximum(stop - begin, 0) if begin else stop
             n_tiles = (count + block_width - 1) // block_width
-            pair_sums = jax.lax.fori_loop(
-                parallel_jax.pvary(jnp.int32(0)),
-                parallel_jax.pvary(n_tiles),
-                eval_tile,
-                parallel_jax.pvary(pair_sums),
+            pair_sums = _sum_tiles(
+                eval_tile, pair_sums, n_tiles, (end - begin) // block_width
             )
         angular_factors = 2 * jnp.arange(n_nonlocal) + 1
         integrals = pair_sums * angular_factors
@@ -216,6 +213,30 @@ def make_nonlocal_integral(
         )
 
     return evaluate
+
+
+def _sum_tiles(
+    eval_tile: Callable[[jnp.ndarray, jnp.ndarray], jnp.ndarray],
+    pair_sums: jnp.ndarray,
+    n_tiles: jnp.ndarray,
+    tile_capacity: int,
+) -> jnp.ndarray:
+    # An unbound pvary axis can fail during reverse-mode AD.
+    try:
+        jax.lax.axis_index(parallel_jax.BATCH_AXIS_NAME)
+    except NameError:
+        return jax.lax.fori_loop(0, n_tiles, eval_tile, pair_sums)
+
+    # The legacy shard_map checker lacks a replication rule for while.
+    if not (hasattr(jax.lax, "pcast") or hasattr(jax.lax, "pvary")):
+        return jax.lax.fori_loop(0, tile_capacity, eval_tile, pair_sums)
+
+    return jax.lax.fori_loop(
+        parallel_jax.pvary(jnp.int32(0)),
+        parallel_jax.pvary(n_tiles),
+        eval_tile,
+        parallel_jax.pvary(pair_sums),
+    )
 
 
 class _IntegrationPoints(NamedTuple):
