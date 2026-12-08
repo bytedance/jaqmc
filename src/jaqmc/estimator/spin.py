@@ -69,8 +69,9 @@ class SpinSquared(PerWalkerEstimator):
             walker). ``"single_electron"`` evaluates one minority electron
             per step (:math:`n_\text{maj}` swaps per walker) and cycles
             across steps.
-        loss_weight: Penalty multiplier applied to :math:`\langle P_L \rangle^2`
-            in the VMC loss and gradient. Set to ``0.0`` (default) to disable.
+        loss_weight: Penalty multiplier applied to
+            :math:`\langle S^2 - |S_z|(|S_z| + 1) \rangle^2` in the VMC loss
+            and gradient. Set to ``0.0`` (default) to disable.
         wavefunction_precision: Wavefunction-defined precision mode passed to
             wavefunction evaluation. ``None`` inherits the wavefunction default.
         n_up: Number of spin-up electrons (runtime dep).

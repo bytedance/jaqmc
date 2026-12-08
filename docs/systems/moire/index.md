@@ -76,7 +76,8 @@ $$
 where $\sigma_i \in \{\uparrow, \downarrow\}$ is the physical spin channel of
 electron $i$, $v_E$ is the 2D Ewald-summed Coulomb interaction with relative dielectric
 constant $\epsilon$, and $v_M$ is the Madelung constant (image self-interaction).
-The default model parameters for tMoTe₂ are $a_0 = 0.352$ nm, $m = 0.62\,m_e$,
+The default model parameters for tMoTe₂ are $a_0 = 0.352$ nm, $\theta = 2.0^\circ$
+(giving $a_M = a_0 / [2\sin(\theta/2)] \approx 10.085$ nm), $m = 0.62\,m_e$,
 $V = 11.2$ meV, $\omega = -13.3$ meV, $\delta = -91^\circ$, and $\epsilon = 10$.
 
 When the local energy is evaluated, $H_{\text{total}}$ separates into four
@@ -86,7 +87,7 @@ physical contributions, and the app names them accordingly:
   $-\tfrac{1}{2m}\sum_i \nabla_i^2$ shared by both layers;
 - the **valley-momentum shift** (also called SOC), the valley-dependent
   correction that promotes the plain Laplacian to the shifted operators
-  $(-i\nabla - \eta\,\mathbf{K}_\pm)^2/2$ — with the physical-spin sign
+  $(-i\nabla - \eta\,\mathbf{K}_\pm)^2/(2m)$ — with the physical-spin sign
   $\eta=+1$ for spin-up and $\eta=-1$ for spin-down — and couples to the layer
   pseudospin;
 - the **moire potential**, the single-particle $2\times2$ field $\Delta$ that
@@ -139,7 +140,11 @@ jaqmc moire evaluate workflow.save_path=./runs/moire-eval \
 Override any `system.*` key inline (e.g. `system.supercell_matrix="[[2,1],[1,2]]"`)
 or pass `--yml your.yml` to load a full config file. For shared workflow
 mechanics such as `--dry-run`, resume, and output paths, see
-<project:../../guide/running-workflows.md>.
+<project:../../guide/running-workflows.md>. Because the moire wavefunction is
+complex-valued, monitor `total_energy_real` and `total_energy_real_var` (printed
+on the training console as `energy` and `variance`), and reblock
+`total_energy_real` for final error bars (see
+<project:../../guide/analyzing-evaluations.md>).
 
 ## How It Works
 
@@ -314,11 +319,15 @@ translation-symmetry block or enable flag is used.
 
 ## Estimators
 
-The moire workflow enables the following estimators (see
+The moire workflow provides the following estimators (see
 [training](train.md) and [evaluation](eval.md) for config flags):
 
-- **Energy** — kinetic, Coulomb interaction, moire potential, SOC, and
+- **Energy** (enabled by default) — kinetic, Coulomb interaction, moire potential, SOC, and
   the summed total energy.
+- **Overlap** (optional, off by default) — measures squared wavefunction overlap
+  against saved reference states and supports excited-state orthogonalization
+  via `estimators.overlap.enabled=true` (see
+  <project:../../guide/estimators/overlap.md>).
 
 For the physics and derivations behind each estimator, see
 <project:../../guide/estimators/index.md>.
@@ -328,7 +337,8 @@ For the physics and derivations behind each estimator, see
 The default training configuration is production-oriented: 200,000 iterations with a gradient
 clipping window of 20, KFAC with learning rate $3\times10^{-3}$ and damping
 $3\times10^{-4}$, and a joint MCMC sampler tuned for moire units (20 steps
-between iterations, initial move width 0.02). A single determinant is used
+between iterations, initial move width 0.02). For a short sanity-check run, see
+{ref}`recipe-fast-debug-run`. A single determinant is used
 deliberately to demonstrate a compact representation of the correlated state. See
 <project:../../guide/sampling.md> for walker count and mixing behavior, and the
 [training reference](train.md) for the full resolved config.
@@ -342,6 +352,6 @@ deliberately to demonstrate a compact representation of the correlated state. Se
 ```{toctree}
 :hidden:
 
-train.md
-eval.md
+Training <train.md>
+Evaluation <eval.md>
 ```

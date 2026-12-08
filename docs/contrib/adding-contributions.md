@@ -40,6 +40,11 @@ dependencies = [
 [tool.uv.sources]
 jaqmc = { workspace = true }
 
+[dependency-groups]
+test = [
+    "pytest>=9.0.1",
+]
+
 [build-system]
 requires = ["uv_build>=0.11.0,<0.12.0"]
 build-backend = "uv_build"
@@ -168,6 +173,7 @@ uv build --package jaqmc-contrib-<short-name>
 jaqmc <entry-point> --help
 uv run --group docs sphinx-build -W -b html docs docs/_build/html
 uv run pytest tests/contrib_cli_test.py
+uvx prek run --all-files
 ```
 
 See `contrib/example` for a complete minimal reference implementation.

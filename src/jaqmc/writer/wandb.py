@@ -100,8 +100,9 @@ class WandbWriter(Writer):
 
         Args:
             step: Current iteration step.
-            stats: Statistics dictionary. Python scalars and scalar arrays are
-                logged; non-scalar values are skipped.
+            stats: Statistics dictionary. Real-valued Python scalars and scalar
+                arrays are logged, while non-scalar and complex values are
+                skipped.
 
         Raises:
             ValueError: If called outside the :meth:`open` context manager.

@@ -11,6 +11,9 @@ API reference for built-in estimators. For background, formulas, and configurati
 .. autoclass:: jaqmc.estimator.PerWalkerEstimator
    :members: evaluate_single_walker, evaluate_batch_walkers
 
+.. autoclass:: jaqmc.estimator.histogram.HistogramEstimator
+   :members: _histogram_spec, extract, _weights, init, evaluate_batch_walkers, finalize_state
+
 .. autoclass:: jaqmc.estimator.EstimatorCollection
    :members: is_enabled, set_enabled
 
@@ -39,6 +42,7 @@ API reference for built-in estimators. For background, formulas, and configurati
 .. autoclass:: jaqmc.estimator.angular_momentum.SphericalAngularMomentum
 .. autoclass:: jaqmc.estimator.angular_momentum.AngularMomentumLoss
 .. autoclass:: jaqmc.estimator.angular_momentum.SphericalAngularMomentumProjection
+   :members: finalize_stats
 ```
 
 ### Ewald summation
@@ -46,16 +50,26 @@ API reference for built-in estimators. For background, formulas, and configurati
 ```{eval-rst}
 .. autoclass:: jaqmc.estimator.ewald.EwaldSum
    :members: energy
+
+.. autoclass:: jaqmc.estimator.ewald.EwaldSum2D
+   :members: energy
 ```
 
 ### ECP energy
 
 ```{eval-rst}
-.. autoclass:: jaqmc.estimator.ecp.estimator.ECPEnergy
+.. autoclass:: jaqmc.estimator.ecp.ECPEnergy
 
-.. autoclass:: jaqmc.estimator.ecp.quadrature.ECPQuadrature
+.. autoclass:: jaqmc.estimator.ecp.ECPQuadrature
    :members:
    :undoc-members:
+
+.. autoclass:: jaqmc.estimator.ecp.Quadrature
+   :members:
+
+.. autoclass:: jaqmc.estimator.ecp.Octahedron
+.. autoclass:: jaqmc.estimator.ecp.Icosahedron
+.. autofunction:: jaqmc.estimator.ecp.get_quadrature
 ```
 
 | `ECPQuadrature` value | Integration points |
@@ -99,11 +113,9 @@ API reference for built-in estimators. For background, formulas, and configurati
 ```{eval-rst}
 .. autoclass:: jaqmc.estimator.density.CartesianDensity
 .. autoclass:: jaqmc.estimator.density.CartesianAxis
-.. autoclass:: jaqmc.estimator.density.cartesian.CartesianAxis
    :members:
 .. autoclass:: jaqmc.estimator.density.FractionalDensity
 .. autoclass:: jaqmc.estimator.density.FractionalAxis
-.. autoclass:: jaqmc.estimator.density.fractional.FractionalAxis
    :members:
 .. autoclass:: jaqmc.estimator.density.SphericalDensity
 ```
@@ -111,6 +123,8 @@ API reference for built-in estimators. For background, formulas, and configurati
 ### Loss and gradient
 
 ```{eval-rst}
+.. py:module:: jaqmc.estimator.loss_grad
+
 .. autofunction:: jaqmc.estimator.loss_grad.loss_term
 .. autoclass:: jaqmc.estimator.loss_grad.LossGrad
    :members:

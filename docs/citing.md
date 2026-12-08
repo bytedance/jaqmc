@@ -2,7 +2,7 @@
 
 If you use JaQMC in your research, please cite the following paper, which introduced the first version of the software.
 
-> W. Ren, W. Fu, X. Wu, and J. Chen, Towards the ground state of molecules via diffusion Monte Carlo on neural networks, Nat Commun 14, 1 (2023).
+> W. Ren, W. Fu, X. Wu, and J. Chen, Towards the ground state of molecules via diffusion Monte Carlo on neural networks, Nat Commun 14, 1860 (2023).
 
 ````{dropdown} BibTeX entry
 ```{bibtex} ren_jaqmc_2023
@@ -64,10 +64,10 @@ If you prefer to copy BibTeX entries manually instead of using `jaqmc cite`, the
 ````{dropdown} Stochastic reconfiguration (SR)
 ```{bibtex} sorella_sr_1998 chen_min_sr_2024
 ```
-If you enabled `spring_mu`, also cite:
+`spring_mu` is enabled by default (`0.9`). Unless you disable it (`spring_mu=null`), also cite:
 ```{bibtex} goldshlager_spring_2024
 ```
-If you enabled `march_beta`, also cite:
+`march_beta` is enabled by default (`0.995`). Unless you disable it (`march_beta=null`), also cite:
 ```{bibtex} gu_march_2025
 ```
 ````

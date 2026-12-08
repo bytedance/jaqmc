@@ -45,7 +45,7 @@ Values of `inverse_update_period` around `2` to `5` amortize factor inversion ac
 
 Built-in `wavefunction_precision` modes work with KFAC out of the box because master parameters remain `float32`. For custom wavefunctions or `jax.enable_x64` runs, JaQMC's KFAC tags cover parameters and inputs that share the same dtype, as well as `float32` parameters receiving `float64` inputs or producing `float64` values. Other custom parameter/input dtype combinations may need additional validation against the `float32` graph registration.
 
-See the [configuration reference](#train-optim) for all KFAC options.
+See the KFAC options in each system's training configuration reference (for example, [molecule training options](#train-optim)).
 
 ### Stochastic Reconfiguration (SR)
 
@@ -81,7 +81,7 @@ The key tunable parameters are:
 - `robust_gamma` (default `"sqrt"`) - controls how strongly low-curvature directions fall back from SR toward first-order scaling. Set `null` for standard damped SR or `1.0` for the more conservative legacy robust-SR behavior.
 - `max_norm` (default `"fixed"`) - ties the update norm to `learning_rate`. Set a float for an explicit cap or `null` to disable the norm constraint.
 - `max_cond_num` (default `1e7`) - adaptively raises damping to limit Gram-matrix conditioning.
-- `score_chunk_size` (default `null`) / `gram_num_chunks` (default `1`) - trade throughput for lower peak memory on large systems. Keep `score_chunk_size` at `null` (or as large a walker chunk as fits in memory, such as `128`–`512`) and `gram_num_chunks` small (`1`–`4`) to avoid extra backward-pass or multi-GPU `all_to_all` overhead.
+- `score_chunk_size` (default `128`) / `gram_num_chunks` (default `4`) - trade throughput for lower peak memory on large systems. Keep `score_chunk_size` as large as fits in memory (or `null` for no chunking) and `gram_num_chunks` small (`1` disables chunking, `null` auto-selects) to avoid extra backward-pass or multi-GPU `all_to_all` overhead.
 - `gram_dot_prec` (default `"F64"`) - precision mode for Gram matrix inner products. Set `"F16"` (or `"F16_X3"` under very small damping, $\lambda \le 10^{-5}$) to accelerate the Gram matrix product on FP16 Tensor Cores (see [Gram Matrix Precision](#sr-gram-precision)).
 - `gram_solve_prec` (default `"F64"`) - precision mode for Gram matrix accumulation and inversion (`"F64"`, `"F32_PCG"`, or `"F32"`). Keep `"F64"` on GPUs with full-rate FP64 Tensor Cores (such as A100 or H100), and set `"F32_PCG"` on GPUs with limited FP64 throughput (such as H20, see [Gram Matrix Precision](#sr-gram-precision)).
 - `wavefunction_precision` (default `null`) - wavefunction precision mode used for per-walker score evaluation (`null` inherits `wf.precision`, see <project:../mixed-precision.md>).
@@ -94,21 +94,23 @@ JaQMC supports any optimizer from [Optax](inv:optax:*:doc#index) - Adam, LAMB, S
 
 **When to use:** Quick experiments, pretraining, or when natural-gradient methods are too expensive for your system size.
 
-To use an Optax optimizer, set the module to `optax:<name>`:
+To use an Optax optimizer, set `train.optim.module` to `optax:<name>`:
 
 ```bash
-train.optim.module=optax:adam
+train.optim.module=optax:adam train.optim.learning_rate.rate=1e-3
 ```
+
+Different optimizers operate on different step-size scales: the default `schedule:Standard` rate (`0.05`) is chosen for natural-gradient methods such as KFAC and SR, whereas first-order optimizers like Adam typically use a smaller learning rate (around `1e-3` to `1e-4`).
 
 ## Learning Rate Schedules
 
 All optimizers support swappable learning-rate schedules via `train.optim.learning_rate.module`.
 
-**`schedule:Standard`** (default) - inverse-power decay:
+**`schedule:Standard`** (default) - inverse-power decay with optional linear warmup. For $\texttt{warmup} > 0$:
 
-$$\eta_t = \texttt{rate} \cdot \left(\frac{1}{1 + t \,/\, \texttt{delay}}\right)^{\texttt{decay}}$$
+$$\eta_t = \texttt{rate} \cdot \min\!\left(1,\, \frac{t}{\texttt{warmup}}\right) \cdot \left(\frac{1}{1 + t \,/\, \texttt{delay}}\right)^{\texttt{decay}}$$
 
-Defaults: `rate` = 0.05, `delay` = 2000, `decay` = 1. Override with `train.optim.learning_rate.<param>`:
+When `warmup` is `0` (default), linear warmup is disabled. Defaults: `rate` = 0.05, `delay` = 2000, `decay` = 1, `warmup` = 0. Override with `train.optim.learning_rate.<param>`:
 
 ```bash
 train.optim.learning_rate.rate=0.01 train.optim.learning_rate.delay=5000
@@ -122,7 +124,7 @@ The optimizer controls how gradients are *applied*. Gradient *estimation*, inclu
 
 ## See Also
 
-- **Configuration:** {ref}`Molecule <train-optim>`, {ref}`Solid <solid-train-optim>`, {ref}`Hall <hall-train-optim>`
+- **Configuration:** Optimizer configuration references under <project:/systems/index.md>
 - **Extending:** <project:/extending/custom-components/optimizers.md>
 - **API reference:** <project:/api-reference/optimizers.md>
 

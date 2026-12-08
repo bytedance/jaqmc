@@ -32,7 +32,7 @@ R_k(x) = \frac{\psi_k(x)}{\psi_\theta(x)},
 Q_k(y) = \frac{\psi_\theta(y)}{\psi_k(y)}.
 $$
 
-When a reference state is restored from its checkpoint, `Overlap` initializes its reference walker population and sampler state from that checkpoint and advances $y \sim |\psi_k|^2$ on each step using the workflow's configured sampler (`sampler.*`) while keeping the reference parameters fixed. Each reference checkpoint must therefore have a sampler state compatible with the current workflow's `sampler.*` configuration. Both ratios are evaluated in log space and shifted by their batch-wise maximum log difference so arbitrary normalization offsets cancel without overflow or underflow.
+When a reference state is restored from its checkpoint, `Overlap` initializes its reference walker population and sampler state from that checkpoint and advances $y \sim |\psi_k|^2$ on each step using the workflow's configured sampler (`sampler.*`) while keeping the reference parameters fixed. Both ratios are evaluated in log space with a shared cross-device shift so arbitrary normalization offsets cancel without overflow or underflow.
 
 The estimator reports each per-state overlap as `overlap:<name>` and the sum over active reference states as `overlap`.
 
@@ -73,7 +73,7 @@ jaqmc molecule train \
 
 The effective penalty weight $\lambda w_k$ must exceed the energy gap $E_\text{excited} - E_k$ so that collapsing onto a lower state $\psi_k$ increases the penalized objective $E + \lambda \sum_k w_k \mathcal{O}_k$. Setting $\lambda$ orders of magnitude larger than the gap amplifies gradient variance relative to the energy gradient.
 
-Higher excited states are targeted by adding entries under `estimators.overlap.states`. Each entry is a {class}`~jaqmc.estimator.overlap.ReferenceState` with its own `path`, optional relative `weight` (default `1.0`), and optional `wf` override (when a reference checkpoint was trained with a different wavefunction architecture or hyperparameters than the current workflow):
+Higher excited states are targeted by adding entries under `estimators.overlap.states`. Each entry is a {class}`~jaqmc.estimator.overlap.ReferenceState` with its own `path`, optional relative `weight` (default `1.0`), and optional `wf` override (when a reference checkpoint uses a different wavefunction architecture or hyperparameters than the current workflow):
 
 ```yaml
 estimators:
@@ -91,11 +91,12 @@ estimators:
           ndets: 8
 ```
 
+Each `path` may point to a specific checkpoint `.npz` file or a run directory (in which case the latest `train_ckpt_*.npz` is loaded). Reference checkpoints must match the current `sampler.*` state structure and have a saved walker count divisible by the active device count.
+
 In `jaqmc <app> evaluate`, the same `estimators.overlap.enabled=true` and `estimators.overlap.states.<k>.path=...` settings measure overlaps against reference checkpoints without computing penalty gradients.
 
 ## See also
 
 - Gradient estimation and outlier clipping: <project:loss-grad.md>
-- Training configuration: [Molecule](#train-estimators), [Solid](#solid-train-estimators), [Hall](#hall-train-estimators), [Moire](#moire-train-estimators), [Electron gas](#electron-gas-config)
-- Evaluation configuration: [Molecule](#molecule-estimators), [Solid](#solid-estimators), [Hall](#hall-estimators), [Moire](#moire-estimators), [Electron gas](#electron-gas-config)
+- Configuration: Training and evaluation estimator references under <project:../../systems/index.md>
 - API: {class}`~jaqmc.estimator.overlap.Overlap`, {class}`~jaqmc.estimator.overlap.ReferenceState`

@@ -11,9 +11,9 @@ initial data directly, most of other samplers (like those drawing from a distrib
 cannot. Therefore, the logic of creating an initial set of data is separated from the
 main samplers logic.
 
-Since different samplers are decoupled and only handles its own fragment of data,
-they can be chained together to form a new sampler. However, to make things simpler,
-the chaining logics are handled in `DataGenerator`s instead of the samplers themselves.
+Since different samplers are decoupled and only handle their own fragment of
+data, they can be composed across fields using :class:`SamplePlan` rather than
+embedding multi-field chaining inside individual samplers.
 """
 
 from .base import SamplePlan, SamplerInit, SamplerLike, SamplerStep

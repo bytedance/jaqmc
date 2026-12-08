@@ -26,8 +26,8 @@ PAIR_SPINOR_MATRIX = np.array([[0.0, 1.0], [-1.0, 0.0]])
 class DressingConfig:
     """Configuration for the flux dressing applied to Hall orbitals.
 
-    ``laughlin`` ignores ``conditioning``, ``orbital_dependent``, and
-    ``det_dependent``.
+    ``laughlin`` ignores ``conditioning``, ``orbital_dependent``,
+    ``det_dependent``, and ``random_init``.
 
     Args:
         type: Dressing parameterization (``"full"`` learned pair-spinor dressing

@@ -107,9 +107,9 @@ class ECPEnergy(PerWalkerEstimator):
             The local potential always includes all ECP atoms.
         quadrature_id: Global quadrature rule or a mapping from element symbols
             to rules. Config files use canonical rule names. Defaults to
-            :attr:`ECPQuadrature.icosahedron_12`. A mapping must cover all
-            elements with nonlocal ECP channels in the current system.
-            Elements with a local-only ECP are optional, and their rules
+            :attr:`~jaqmc.estimator.ecp.ECPQuadrature.icosahedron_12`. A mapping
+            must cover all elements with nonlocal ECP channels in the current
+            system. Elements with a local-only ECP are optional, and their rules
             have no effect. Every listed element must use a PySCF ECP.
         electrons_field: Name of electron position field in data.
         atoms_field: Name of atom position field in data.

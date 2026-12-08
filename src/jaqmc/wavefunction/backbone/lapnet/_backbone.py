@@ -21,9 +21,9 @@ class LapNetLayer(nn.Module):
     """One LapNet cross-attention block.
 
     This preserves the original LapNet semantics:
-    `hs` supplies query/key features, `hd` supplies value features, the
-    attention/MLP residuals update only `hd`, and the `hs` path advances only
-    through local residual `tanh(Dense(...))` updates.
+    ``hs`` supplies query/key features, ``hd`` supplies value features, the
+    attention/MLP residuals update only ``hd``, and the ``hs`` path advances
+    only through local residual ``tanh(Dense(...))`` updates.
 
     Args:
         num_heads: Number of cross-attention heads.
@@ -31,7 +31,7 @@ class LapNetLayer(nn.Module):
         use_layernorm: Whether to apply LayerNorm around the attention and MLP
             sub-blocks.
         use_bias: Whether to use bias in dense projections.
-        num_local_updates: Number of independent `hs` residual update layers
+        num_local_updates: Number of independent ``hs`` residual update layers
             between attention blocks.
         dtype: Dense and LayerNorm compute dtype. ``None`` follows the incoming
             activation dtype.
@@ -89,7 +89,7 @@ class LapNetLayer(nn.Module):
 
         Raises:
             ValueError: If the stream widths do not match
-                `num_heads * heads_dim`.
+                ``num_heads * heads_dim``.
         """
         attention_dim = self.num_heads * self.heads_dim
         query, key = qk_projection
@@ -160,9 +160,9 @@ class LapNetBackbone(nn.Module):
     """Dual-stream LapNet backbone for molecular wavefunctions.
 
     The JaQMC implementation preserves the original LapNet block graph: the
-    per-electron individual stream `hs` produces query/key features and advances
-    only through local residual updates, while the dense stream `hd` receives
-    the cross-attention and post-attention MLP residuals.
+    per-electron individual stream ``hs`` produces query/key features and
+    advances only through local residual updates, while the dense stream
+    ``hd`` receives the cross-attention and post-attention MLP residuals.
 
     Args:
         nspins: Tuple of spin-up and spin-down electron counts.
@@ -218,12 +218,12 @@ class LapNetBackbone(nn.Module):
         """Compute the initial dense stream and per-layer query/key features.
 
         Args:
-            h_one: One-electron input features of shape `(feature_dim,)`.
-            spin: Spin encoding, `+1` for spin-up or `-1` for spin-down.
+            h_one: One-electron input features of shape ``(feature_dim,)``.
+            spin: Spin encoding, ``+1`` for spin-up or ``-1`` for spin-down.
 
         Returns:
-            Tuple `(hd0, ((q0, k0), ..., (qL-1, kL-1)))` where `hd0` is the
-            initial dense stream and each `(qi, ki)` comes from the evolving
+            Tuple ``(hd0, ((q0, k0), ..., (qL-1, kL-1)))`` where ``hd0`` is the
+            initial dense stream and each ``(qi, ki)`` comes from the evolving
             individual stream.
         """
         features = jnp.concatenate([h_one, spin[None]], axis=-1)
@@ -245,12 +245,12 @@ class LapNetBackbone(nn.Module):
         """Advance the dense stream using precomputed individual-stream Q/K.
 
         Args:
-            stream_features: Tuple `(hd0, qk_streams)` where `hd0` has shape
-                `(n_electrons, hidden_width)` and each query/key stream has the
-                same leading electron axis.
+            stream_features: Tuple ``(hd0, qk_streams)`` where ``hd0`` has shape
+                ``(n_electrons, hidden_width)`` and each query/key stream has
+                the same leading electron axis.
 
         Returns:
-            Final dense-stream features of shape `(n_electrons, hidden_width)`.
+            Final dense-stream features of shape ``(n_electrons, hidden_width)``.
 
         Raises:
             ValueError: If the number of query/key inputs does not match the
@@ -269,14 +269,14 @@ class LapNetBackbone(nn.Module):
         """Process one-electron features through LapNet layers.
 
         Args:
-            h_one: One-electron features of shape `(n_electrons, feature_dim)`.
+            h_one: One-electron features of shape ``(n_electrons, feature_dim)``.
 
         Returns:
             Processed dense-stream features of shape
-            `(n_electrons, num_heads * heads_dim)`.
+            ``(n_electrons, num_heads * heads_dim)``.
 
         Raises:
-            ValueError: If the input electron count does not match `nspins`.
+            ValueError: If the input electron count does not match ``nspins``.
         """
         n_up, n_down = self.nspins
         n_electrons = n_up + n_down

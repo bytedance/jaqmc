@@ -23,7 +23,7 @@ class AtomConfig:
     Args:
         symbol: Chemical element symbol (e.g. ``"H"``, ``"Fe"``).
         coords: 3D Cartesian coordinates in the unit specified by the containing
-            :class:`~jaqmc.utils.atomic.atomic_system.AtomicSystemConfig`.
+            ``MoleculeConfig``.
         charge: Optional explicit effective charge seen by the simulated electrons.
             When omitted, it is derived from the element and the configured
             pseudopotential treatment.

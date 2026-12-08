@@ -10,11 +10,16 @@ from jaqmc.utils.config import configurable_dataclass
 class Standard:
     r"""Standard learning rate schedule.
 
+    For :math:`\text{warmup} > 0`:
+
     .. math::
         \text{lr}(t) = \text{rate} \cdot \min\!\left(1,\;
             \frac{t}{\text{warmup}}\right) \cdot \left(
             \frac{1}{1+t/\text{delay}}\right
         )^\text{decay}
+
+    When ``warmup <= 0`` (including the default ``0``), the warmup factor is
+    omitted (multiplier ``1``).
 
     Args:
         rate: Initial learning rate.

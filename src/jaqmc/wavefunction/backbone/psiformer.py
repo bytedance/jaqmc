@@ -18,9 +18,8 @@ class LayerNormMode(StrEnum):
 
     Attributes:
         pre: Apply LayerNorm before attention/MLP blocks (Pre-LN).
-            Matches internal_ferminet implementation.
         post: Apply LayerNorm after attention/MLP blocks (Post-LN).
-            Matches public FermiNet implementation.
+            Matches the public FermiNet implementation.
         null: No LayerNorm applied.
     """
 
@@ -46,9 +45,9 @@ class PsiformerLayer(nn.Module):
         layer_norm_mode: LayerNorm application mode. Options:
 
             - :attr:`LayerNormMode.pre`: Apply LayerNorm before attention/MLP
-              blocks (Pre-LN, matches internal_ferminet). Default.
+              blocks (Pre-LN). Default.
             - :attr:`LayerNormMode.post`: Apply LayerNorm after attention/MLP
-              blocks (Post-LN, matches public FermiNet).
+              blocks (Post-LN, matches the public FermiNet implementation).
             - :attr:`LayerNormMode.null`: No LayerNorm applied.
 
         with_bias: Whether to use bias in attention QKV projections.
@@ -135,9 +134,9 @@ class PsiformerBackbone(nn.Module):
         layer_norm_mode: LayerNorm application mode. Options:
 
             - :attr:`LayerNormMode.pre`: Apply LayerNorm before attention/MLP
-              blocks (Pre-LN, matches internal_ferminet). Default.
+              blocks (Pre-LN). Default.
             - :attr:`LayerNormMode.post`: Apply LayerNorm after attention/MLP
-              blocks (Post-LN, matches public FermiNet).
+              blocks (Post-LN, matches the public FermiNet implementation).
             - :attr:`LayerNormMode.null`: No LayerNorm applied.
 
         with_bias: Whether to use bias in attention QKV projections.

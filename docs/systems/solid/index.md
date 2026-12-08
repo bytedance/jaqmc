@@ -80,18 +80,20 @@ system:
   atoms:
     - symbol: Li
       frac_coords: [0.0, 0.0, 0.0]
+  s_z: 0.5                    # doublet (3 explicit electrons)
 ```
 
-`LatticeParameters` is the default, so a layer can also adjust individual cell
-lengths or angles without repeating the remaining parameters.
+`LatticeParameters` is the default, so a later YAML file or CLI override can
+also adjust individual cell lengths or angles without repeating the remaining
+parameters.
 
-This LiH example is neutral and all-electron, so JaQMC resolves four explicit
+The LiH example above is neutral and all-electron, so JaQMC resolves four explicit
 electrons in the primitive cell and assigns two spin-up and two spin-down
-electrons from `s_z: 0`. With an ECP, `system.pp` changes the resolved
-per-atom charges and therefore the derived explicit electron count
-automatically. If you later expand to a supercell, JaQMC multiplies these
-primitive-cell electron counts by the number of primitive cells in the
-supercell.
+electrons from `s_z: 0`. When `system.pp` selects a pseudopotential (an ECP or
+`"ph"`), it changes the resolved per-atom charges and therefore the derived
+explicit electron count automatically. If you later expand to a supercell, JaQMC
+multiplies these primitive-cell electron counts by the number of primitive cells
+in the supercell.
 
 Then run training:
 
@@ -122,8 +124,8 @@ that generate the underlying configuration for you.
 For FCC rock-salt structures such as LiH or NaCl, `system.module=rock_salt` is
 a shortcut. You provide the species and lattice constant, and JaQMC builds the
 primitive cell and derives the corresponding primitive-cell electron counts
-automatically. It uses all-electron charges by default; when `system.pp`
-selects an ECP, it switches to valence charges instead.
+automatically. It uses all-electron charges by default, and switches to valence
+charges when `system.pp` selects an ECP or `"ph"`.
 
 ```yaml
 system:
@@ -195,13 +197,10 @@ guidance.
 
 When no `reference=` path is given, `jaqmc solid train` and
 `jaqmc solid evaluate` reuse a reference from a run directory or generate one
-with PySCF. Automatic generation covers all-electron, `ccecp`, and PH systems
-when each atom uses the effective charge derived from `system.pp`. Custom
-per-atom charges and other ECP families need a prepared reference. The
-`jaqmc solid reference prepare` command exposes the solver input, supports
-non-default bases, and selects Quantum ESPRESSO with `solver.module=qe`.
-Training and evaluation accept the resulting file through `reference=`. The
-complete workflow is described in <project:reference.md>.
+with PySCF. Automatic generation covers all-electron, `ccecp`, and PH systems.
+For non-default bases, other ECP families, or Quantum ESPRESSO
+(`solver.module=qe`), prepare a reusable `reference.npz` and pass it through
+`reference=`. The complete workflow is described in <project:reference.md>.
 
 ## Supercell Expansion
 
@@ -265,12 +264,11 @@ See <project:../../guide/running-workflows.md> for the shared workflow mechanics
 When you do tune a run, start with the optimization budget, walker count, and
 supercell size.
 
-The main optimization knobs are
-{cfgkey}`pretrain.run.iterations <systems-solid-train-cfg-pretrain-run-iterations>` and
-{cfgkey}`train.run.iterations <systems-solid-train-cfg-train-run-iterations>` based on how
-long the energy takes to settle. Primitive-cell smoke tests can use much shorter
-runs; larger supercells usually need longer optimization and more careful
-convergence checks.
+Adjust {cfgkey}`pretrain.run.iterations <systems-solid-train-cfg-pretrain-run-iterations>`
+and {cfgkey}`train.run.iterations <systems-solid-train-cfg-train-run-iterations>`
+based on how long the energy takes to settle. Primitive-cell smoke tests can use
+much shorter runs, while larger supercells usually need longer optimization and
+more careful convergence checks.
 
 For walkers,
 {cfgkey}`workflow.batch_size <systems-solid-train-cfg-workflow-batch-size>`
@@ -289,7 +287,7 @@ resuming longer jobs, see <project:../../guide/running-workflows.md>.
 :::{admonition} Checking convergence
 :class: tip
 
-Plot `total_energy` from `train_stats.csv` over training steps. For solids,
+Plot `total_energy_real` from `train_stats.csv` over training steps. For solids,
 convergence is typically slower and noisier than for molecules. For final
 energy estimates, always run an evaluation, because training energies are
 biased while the parameters are still changing.

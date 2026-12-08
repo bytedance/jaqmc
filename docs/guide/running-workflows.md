@@ -105,8 +105,7 @@ jaqmc <app> train ... \
 ```
 
 JaQMC restores the latest checkpoint in that directory, drops any statistics written
-after that checkpoint, and appends new steps to the same `*_stats.*` files. Iteration
-budgets count total steps, not additional ones.
+after that checkpoint, and appends new steps to the same `*_stats.*` files.
 
 To resume from a specific checkpoint rather than the latest one, set
 `workflow.restore_path` to the checkpoint file:
@@ -120,7 +119,7 @@ jaqmc <app> train ... \
 
 Branch from an existing run into a new output directory by setting both save and restore
 paths, and the restore path may be the run's directory or a single checkpoint file. JaQMC
-creates `workflow.save_path` if needed; if it already exists, it must be completely
+creates `workflow.save_path` if needed, and if it already exists, it must be completely
 empty to avoid accidental overwrites:
 
 ```bash
@@ -145,9 +144,12 @@ jaqmc <app> evaluate ... \
   run.iterations=1000
 ```
 
+Pass only shared `system` and `wf` settings rather than a full training YAML
+(see [Sharing YAML between `train` and `evaluate`](#sharing-train-eval-yaml)).
+
 Evaluation always writes per-step statistics to `evaluation_stats.npy` in
 `workflow.save_path`. That file is the input for uncertainty analysis. Console and CSV writers
-are disabled by default; see <project:writers.md> to enable them. For example, to print
+are disabled by default (see <project:writers.md> to enable them). For example, to print
 the total energy when the energy estimator is enabled:
 
 ```bash
@@ -198,12 +200,10 @@ What *is* shared across apps is the command contract:
 
 - **`jaqmc <app> train`** runs that app's training workflow and writes its outputs under
   `workflow.save_path`.
-- **`jaqmc <app> evaluate`** runs an app's evaluation workflow when the app exposes
-  one and writes evaluation outputs under its own `workflow.save_path`. It loads trained
-  state from `workflow.source_path` when the wavefunction has trainable parameters;
-  parameter-free analytic wavefunctions start from fresh state. The production system apps
-  (`molecule`, `solid`, and `hall`) expose evaluation commands; the
-  `hydrogen-atom` tutorial command is train-only on the CLI.
+- **`jaqmc <app> evaluate`** runs that app's evaluation workflow and writes evaluation
+  outputs under its own `workflow.save_path`. It loads trained state from
+  `workflow.source_path` when the wavefunction has trainable parameters, while
+  parameter-free analytic wavefunctions start from fresh state.
 - **`jaqmc <app> reference`** prepares and converts the orbital reference files that
   `molecule` and `solid` runs load. These files provide pretraining targets and,
   for solids, occupied k-points. The command supports solver setups that
@@ -216,22 +216,20 @@ What *is* shared across apps is the command contract:
   `run.*`, `sampler.*`, and `writers.*` directly.
 
 ```{tip}
-The config scope changes between these commands. In particular, evaluation stage keys
-live at the config root, so use `run.iterations=...` with `jaqmc <app> evaluate`, not
-`train.run.iterations=...`.
+The config scope changes between `train` and `evaluate`: evaluation stage keys
+live at the config root, so use `run.iterations=...` with `jaqmc <app> evaluate`
+rather than `train.run.iterations=...`.
 ```
 
-If you need the exact workflow shape for a specific app, go back to that system page. For
-authoritative key definitions, use the config reference for your system:
-[Molecule](../systems/molecule/train.md), [Solid](../systems/solid/train.md), or
-[Hall](../systems/hall/train.md). For general override rules and YAML composition, see
-<project:configuration.md>.
+If you need the exact workflow shape or authoritative key definitions for a specific app,
+see the guide and config reference for your system under <project:../systems/index.md>.
+For general override rules and YAML composition, see <project:configuration.md>.
 
 ## Paths, Outputs, And Checkpoints
 
 All outputs for a command go into `workflow.save_path`. If you do not set it explicitly,
 JaQMC creates a timestamped directory under `runs/`. If the current working directory is inside the source repo, that means
-the repo-level `runs/` directory; outside the repo, it means `./runs/` in your current
+the repo-level `runs/` directory. Outside the repo, it means `./runs/` in your current
 working directory.
 
 Typical training output looks like this. If your workflow does not include a pretrain
@@ -265,12 +263,42 @@ A few details are worth keeping straight:
 - `*_ckpt_*.npz` files are resumable checkpoints for that stage.
 - `*_stats.npy` stores per-step statistics in a machine-friendly format.
 - `*_stats.csv` is writer-dependent, so it may or may not be present.
-- `evaluation_digest.npz` is the compact summary produced at the end of evaluation.
+- `evaluation_digest.npz` is written once when evaluation completes. Set
+  `run.digest_step_interval` to a positive integer to log periodic previews of
+  accumulated summary statistics during long runs.
 
 When `workflow.source_path` is set, evaluation loads trained parameters,
 walkers, and sampler state from that path. If the path is a directory, JaQMC
 restores the latest `train_ckpt_*.npz` it finds there. If it is a specific
 checkpoint file, JaQMC uses that file directly.
+
+(checkpoint-state-inheritance)=
+### What Checkpoints Restore
+
+Whenever a stage restores a checkpoint (via `workflow.restore_path`, in-place
+`workflow.save_path`, or `workflow.source_path` in `evaluate`):
+
+- **Restored from the checkpoint:** parameters, walker positions, and adaptive
+  sampler state (current proposal width and acceptance buffer). Because these
+  replace freshly initialized values, `workflow.batch_size` and
+  `sampler.initial_width` do not override a restored checkpoint.
+- **Compatibility:** the active device count must divide the saved walker count,
+  and `sampler.adapt_frequency` must remain unchanged so the saved acceptance
+  buffer matches.
+- **Applied from current config:** `sampler.steps`, `sampler.pmove_range`, and
+  `sampler.wavefunction_precision`.
+- **Burn-in:** resuming a stage from its own checkpoint skips burn-in
+  automatically. `evaluate` defaults `run.burn_in` to `0`, so set it explicitly
+  (for example, `run.burn_in=100`) when re-equilibrating after changing
+  precision or sampler settings.
+
+In training workflows with a pretrain stage (such as `molecule` or `solid`),
+resumption checks `workflow.restore_path` (or `workflow.save_path` in place).
+If `train_ckpt_*.npz` exists, pretraining is skipped and VMC resumes directly.
+If only `pretrain_ckpt_*.npz` exists, pretraining resumes first and hands its
+final state into `train` at step 0 (which then runs `train.run.burn_in`).
+
+### When Checkpoints Are Saved
 
 Checkpoint saves follow one rule: the last iteration is always saved, and intermediate
 checkpoints are written only when both `save_time_interval` and `save_step_interval` are

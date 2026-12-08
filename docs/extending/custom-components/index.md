@@ -73,12 +73,14 @@ est.f_log_psi = wf.evaluate
 
 ## Putting It Together
 
-Here's {class}`~jaqmc.estimator.kinetic.EuclideanKinetic`, a built-in estimator that uses all three mechanisms:
+Here is a simplified excerpt of {class}`~jaqmc.estimator.kinetic.EuclideanKinetic`, showing how a built-in estimator uses all three mechanisms:
 
 ```python
 from jaqmc.estimator import PerWalkerEstimator
+from jaqmc.estimator.kinetic import LaplacianMode
 from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.wiring import runtime_dep
+from jaqmc.wavefunction import NumericWavefunctionEvaluate
 
 @configurable_dataclass
 class EuclideanKinetic(PerWalkerEstimator):
@@ -89,9 +91,9 @@ class EuclideanKinetic(PerWalkerEstimator):
         f_log_psi: Log-amplitude function (runtime dep).
         data_field: Data field containing positions (runtime dep).
     """
-    mode: LaplacianMode = LaplacianMode.scan  # we use scan in this example only
-    f_log_psi: WavefunctionEvaluate = runtime_dep()   # required runtime dep
-    data_field: str = runtime_dep(default="electrons")  # optional runtime dep
+    mode: LaplacianMode = LaplacianMode.scan  # shown with scan for simplicity
+    f_log_psi: NumericWavefunctionEvaluate = runtime_dep()  # required runtime dep
+    data_field: str = runtime_dep(default="electrons")      # optional runtime dep
 
     def evaluate_single_walker(
         self, params, data, prev_walker_stats, state, rngs
@@ -101,7 +103,7 @@ class EuclideanKinetic(PerWalkerEstimator):
         return {"energy:kinetic": kinetic_energy}, state
 ```
 
-Construct it directly — you provide the dependency yourself:
+Construct it directly by passing the dependency yourself:
 
 ```python
 kinetic = EuclideanKinetic(f_log_psi=wf.evaluate)
@@ -126,16 +128,17 @@ estimators:
 
 When `VMCWorkStage.builder(run_config, wavefunction, name="train")` runs,
 the workflow passes already-parsed components into the builder's configuration
-methods. The builder wires `f_log_psi` into the optimizer:
+methods. The builder wires `f_log_psi` into the optimizer and gradient computation:
 
-```
+```python
 builder.configure_optimizer(train_config.optim, f_log_psi=wf.evaluate)
 ```
 
 The workflow wires sampler and estimator runtime dependencies, then passes
 those objects in:
 
-```
+```python
+wire(workflow.sampler)
 builder.configure_sample_plan(wf.evaluate, {"electrons": workflow.sampler})
 ```
 

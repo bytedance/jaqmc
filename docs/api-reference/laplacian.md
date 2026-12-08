@@ -1,5 +1,9 @@
 # Forward Laplacian
 
+```{eval-rst}
+.. py:module:: jaqmc.laplacian
+```
+
 Reference for the public names in {mod}`jaqmc.laplacian`.
 
 If you are deciding how to use the transform, what contracts it enforces, or
@@ -135,7 +139,6 @@ compressed or logical output-shape metadata.
 ```{eval-rst}
 .. automodule:: jaqmc.laplacian.sparse
    :no-members:
-   :no-index:
 
 .. autoclass:: jaqmc.laplacian.OwnerRole
    :members:
@@ -161,7 +164,6 @@ The helpers in {mod}`jaqmc.laplacian.precision` annotate and resolve reduced-pre
 ```{eval-rst}
 .. automodule:: jaqmc.laplacian.precision
    :no-members:
-   :no-index:
 
 .. autoclass:: jaqmc.laplacian.precision.ContractionMode
    :members:
@@ -184,8 +186,34 @@ related submodule {mod}`jaqmc.laplacian.primitives`, not under the top-level
 {mod}`jaqmc.laplacian` export surface.
 
 Use that submodule when you need to register or inspect primitive handlers with
-`register_function`, `deregister_function`, or `get_laplacian`, or when you are
-authoring handlers with `setup_handler` and the `wrap_*` helper families.
+{func}`~jaqmc.laplacian.primitives.register_function`,
+{func}`~jaqmc.laplacian.primitives.deregister_function`, or
+{func}`~jaqmc.laplacian.primitives.get_laplacian`, or when you are authoring
+handlers with {func}`~jaqmc.laplacian.primitives.setup_handler` and the
+`wrap_*` helper families.
 
 For the extension workflow and internal helper utilities used when authoring
 custom handlers, see <project:/extending/forward-laplacian/internals.md>.
+
+```{eval-rst}
+.. automodule:: jaqmc.laplacian.primitives
+   :no-members:
+
+.. autofunction:: jaqmc.laplacian.primitives.register_function
+
+.. autofunction:: jaqmc.laplacian.primitives.deregister_function
+
+.. autofunction:: jaqmc.laplacian.primitives.get_laplacian
+
+.. autofunction:: jaqmc.laplacian.primitives.setup_handler
+
+.. autofunction:: jaqmc.laplacian.primitives.wrap_linear
+
+.. autofunction:: jaqmc.laplacian.primitives.wrap_elementwise
+
+.. autofunction:: jaqmc.laplacian.primitives.wrap_multiplication
+
+.. autofunction:: jaqmc.laplacian.primitives.wrap_general
+
+.. autofunction:: jaqmc.laplacian.primitives.wrap_without_fwd_laplacian
+```

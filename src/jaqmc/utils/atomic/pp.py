@@ -3,10 +3,10 @@
 
 """Pseudopotential vocabulary and helpers.
 
-Owns the per-atom pseudopotential kind enum, the resolution of mixed
-ECP / PH / all-electron systems, and helpers for valence-electron
-counting. PH-specific *runtime* concerns (XML parameter files, the PH
-operator implementation) live in :mod:`jaqmc.estimator.ph`.
+Defines the shared ``"ph"`` identifier, supported pseudo-Hamiltonian elements,
+and helpers for core-electron counting across mixed ECP, PH, and all-electron
+systems. PH-specific *runtime* concerns (XML parameter files, the PH operator
+implementation) live in :mod:`jaqmc.estimator.ph`.
 
 The user-facing pseudopotential spec is a single ``pp`` argument:
 

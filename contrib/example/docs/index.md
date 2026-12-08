@@ -5,14 +5,16 @@ monorepo workspace.
 
 ## Commands
 
-After installing `jaqmc-contrib-example`:
+Install `jaqmc-contrib-example` from the workspace root and run its commands:
 
 ```bash
+uv sync --package jaqmc-contrib-example
+source .venv/bin/activate
 jaqmc example-contrib info
 jaqmc example-contrib version
 ```
 
-Both commands defer imports of JaQMC APIs until the callback runs.
+Both commands inspect package metadata without importing heavy JaQMC runtime modules at CLI startup.
 
 ## Layout
 

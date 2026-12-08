@@ -2,7 +2,9 @@
 
 For configuration options, see the estimator sections of each system's config reference ([molecule](#molecule-estimators), [solid](#solid-estimators)).
 
-Effective core potentials (ECPs) replace the expensive all-electron treatment of core electrons with a smooth pseudopotential. Instead of explicitly simulating the core electrons, each ECP atom exerts an effective potential on nearby valence electrons that mimics the effect of the missing core. The ECP estimator computes the energy contribution from this potential — reported as `energy:ecp` in the training output.
+Effective core potentials (ECPs) replace the expensive all-electron treatment of core electrons with a smooth pseudopotential. Instead of explicitly simulating the core electrons, each ECP atom exerts an effective potential on nearby valence electrons that mimics the effect of the missing core. The ECP estimator computes the energy contribution from this potential, reported as `energy:ecp` in training and evaluation outputs.
+
+Use an ECP designed for correlated many-body calculations (such as `ccecp`) rather than a DFT-only pseudopotential (see [Pseudopotentials](#molecule-pseudopotentials)).
 
 ## ECP Hamiltonian
 
@@ -12,7 +14,7 @@ $$
 \hat{V}_\text{ECP} = V_\text{loc}(r) + \sum_{l=0}^{l_\text{max}} V_l(r) \sum_{m=-l}^{l} |lm\rangle\langle lm|
 $$
 
-The first term $V_\text{loc}(r)$ is a **local** potential that depends only on the electron-atom distance. The second term is **nonlocal** — it projects the valence electron onto angular momentum channels $|lm\rangle$ (spherical harmonics centered at the atom), weights each channel by a radial function $V_l(r)$, and sums over channels. Each radial function is a tabulated sum of Gaussian-weighted powers:
+The first term $V_\text{loc}(r)$ is a **local** potential that depends only on the electron-atom distance. The second term is **nonlocal**: it projects the valence electron onto angular momentum channels $|lm\rangle$ (spherical harmonics centered at the atom), weights each channel by a radial function $V_l(r)$, and sums over channels. Each radial function is a tabulated sum of Gaussian-weighted powers:
 
 $$
 V_l(r) = \sum_k c_k \, r^{n_k - 2} \exp(-\alpha_k r^2)
@@ -105,4 +107,4 @@ Each nonlocal channel evaluates the wavefunction at every quadrature point for e
   `system.total_charge` and let JaQMC derive the spin-up and spin-down counts.
   See [Pseudopotentials](#molecule-pseudopotentials).
 - Configuration: [Molecule](#molecule-estimators), [Solid](#solid-estimators)
-- API: {class}`~jaqmc.estimator.ecp.estimator.ECPEnergy`
+- API: {class}`~jaqmc.estimator.ecp.ECPEnergy`

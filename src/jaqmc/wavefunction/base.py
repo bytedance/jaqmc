@@ -175,7 +175,7 @@ class LogPsiWFOutput(TypedDict):
     """Minimal structured wavefunction output containing ``logpsi``."""
 
     logpsi: jnp.ndarray
-    "logpsi: Log wavefunction value or log amplitude for one walker."
+    "Log wavefunction value or log amplitude for one walker."
 
 
 class ComplexWFOutput(LogPsiWFOutput, TypedDict):

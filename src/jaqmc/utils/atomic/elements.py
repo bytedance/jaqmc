@@ -21,6 +21,7 @@ class Element:
       symbol: official symbol of element.
       atomic_number: atomic number of element.
       period: period to which the element belongs.
+      group: periodic table group to which the element belongs.
       spin: overrides default ground-state spin-configuration based on the
         element's group (main groups only).
     """

@@ -51,9 +51,9 @@ uv sync --frozen --python 3.12 --extra cuda12-local
 
 ::::
 
-**Using pip or conda:**
-
 These commands install the exact dependency versions currently tested by the project from the official PyPI index.
+
+**Using pip or conda:**
 
 If you prefer `pip` or `conda`, create and activate an environment first.
 
@@ -95,11 +95,13 @@ pip install -e ".[cuda12]" -r requirements.txt --extra-index-url https://pypi.or
 :::{tab-item} GPU (Local CUDA)
 :sync: cuda-local
 ```bash
-pip install -e ".[cuda12_local]" -r requirements.txt --extra-index-url https://pypi.org/simple
+pip install -e ".[cuda12-local]" -r requirements.txt --extra-index-url https://pypi.org/simple
 ```
 :::
 
 ::::
+
+For CUDA 13 environments, replace `cuda12` / `cuda12-local` with `cuda13` / `cuda13-local` in either `uv` or `pip` commands.
 
 The `--extra-index-url https://pypi.org/simple` flag is recommended when you use PyPI mirrors, since some mirrors may not include every required package.
 
@@ -127,7 +129,7 @@ Run the built-in hydrogen atom example to confirm everything is working:
 jaqmc hydrogen-atom train
 ```
 
-You should see real-time output showing iteration numbers, loss values, energy estimates, and checkpointing activity. If you see this, you're all set!
+You should see real-time output showing iteration numbers, acceptance rates, energy estimates, and checkpointing activity. If you see this, you're all set!
 
 ## Running Your First Simulation
 
@@ -168,7 +170,7 @@ Here's a quick reference for the most important fields in CSV and NPY:
 
 | Field | What it tells you |
 |-------|-------------------|
-| `loss` | Variational energy estimate (same as `total_energy`). Lower is better. |
+| `loss` | Total training objective. Equals `total_energy` in plain ground-state runs (or `total_energy` plus any active penalty terms). Lower is better. |
 | `pmove` | MCMC acceptance rate. Acceptable range: 0.3–0.7; the sampler auto-tunes toward 0.50–0.55. |
 | `total_energy` | Variational energy in Hartree. The main training observable. |
 | `total_energy_var` | Variance of the energy estimate. Lower means a better wavefunction. |
@@ -176,14 +178,20 @@ Here's a quick reference for the most important fields in CSV and NPY:
 | `energy:potential` | Potential energy component. |
 
 ```{important}
-Use training logs and `train_stats.*` to monitor optimization, not as the final number you report. For molecule, solid, or Hall production workflows, run `jaqmc <app> evaluate` from the trained run and read `evaluation_digest.npz` for the quick summary or `evaluation_stats.npy` for uncertainty analysis. See [Running Workflows](../guide/running-workflows.md) and <project:../guide/analyzing-evaluations.md>.
+Use training logs and `train_stats.*` to monitor optimization, not as the final number you report. For production workflows, run `jaqmc <app> evaluate` from the trained run and read `evaluation_digest.npz` for the quick summary or `evaluation_stats.npy` for uncertainty analysis. See [Running Workflows](../guide/running-workflows.md) and <project:../guide/analyzing-evaluations.md>.
 ```
 
 For deeper analysis — convergence plots, error bars, and reporting guidelines — see <project:../guide/training-stats.md>.
 
-```{tip}
-You can override any parameter from the command line. Use `--dry-run` to see the full resolved configuration without actually running a simulation. See <project:../guide/configuration.md> for details.
+````{tip}
+You can override configuration fields from the command line using `key=value` syntax, and add `--dry-run` to inspect the full resolved configuration without running a simulation:
+
+```bash
+jaqmc hydrogen-atom train train.run.iterations=200 --dry-run
 ```
+
+See <project:../guide/configuration.md> for details.
+````
 
 ## Next Steps
 
@@ -191,7 +199,7 @@ Now that you've run your first simulation, here are some directions to explore:
 
 - **Understand the method** — <project:concepts.md> explains how JaQMC works: the training loop, the four components, and the vocabulary used throughout the docs.
 - **Learn the JAX you actually need** — <project:../extending/jax-for-jaqmc.md> maps the small subset of JAX and Flax concepts that show up in JaQMC, with links to the official upstream docs for the full explanations.
-- **Simulate a real system** — The <project:../systems/index.md> section has a dedicated guide for each system type: <project:../systems/molecule/index.md>, <project:../systems/solid/index.md>, and <project:../systems/hall/index.md>.
+- **Simulate a real system** — Start with <project:../systems/molecule/index.md> or <project:../systems/solid/index.md>, or browse all supported <project:../systems/index.md>.
 - **Customize your runs** — <project:../guide/configuration.md> covers CLI overrides, YAML files, and inspecting the resolved config.
 - **Understand your output** — <project:../guide/running-workflows.md> explains stages, output files, and checkpointing. <project:../guide/training-stats.md>, <project:../guide/analyzing-evaluations.md>, and <project:../guide/analyzing-wavefunctions.md> show how to analyze results.
 - **Extend JaQMC** — <project:../extending/index.md> and <project:../extending/writing-workflows.md> cover writing your own components.

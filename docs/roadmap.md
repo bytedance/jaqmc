@@ -1,6 +1,6 @@
 # Roadmap
 
-JaQMC's near-term direction is to make advanced capabilities fit naturally into the same modular workflow model that already powers current molecule, solid, and quantum Hall workflows. Rather than growing a long list of isolated features, the focus is on turning useful legacy and system-specific ideas into reusable, first-class framework components.
+JaQMC's near-term direction is to make advanced capabilities fit naturally into the same modular workflow model that already powers current system workflows. Rather than growing a long list of isolated features, the focus is on turning useful legacy and system-specific ideas into reusable, first-class framework components.
 
 In practice, that means investing in estimator infrastructure, Hamiltonian support, and training objectives that broaden what can be expressed without forcing users onto special-case code paths.
 
@@ -8,20 +8,14 @@ This page is informational: it highlights the areas JaQMC is currently evolving 
 
 ## Legacy Feature Migration
 
-We will gradually integrate features from the previous version of JaQMC into the current framework.
+We will gradually integrate the remaining features from the previous version of JaQMC into the current framework.
 
 - **Diffusion Monte Carlo**
   *Ref:* [NNDMC](https://www.nature.com/articles/s41467-023-37609-3).
 
-- **Pseudo Hamiltonian support**
-  Bring pseudopotential-related machinery into the current framework as first-class, configurable support rather than legacy add-ons.
+- **Hybrid Pseudo-Hamiltonian support**
+  Extend the current local [Pseudo-Hamiltonian](guide/estimators/ph.md) support to combine angular-momentum ($L^2$) terms with residual nonlocal [effective core potential](guide/estimators/ecp.md) channels.
   *Ref:* [NNQMC-PH](https://arxiv.org/abs/2505.19909).
-
-- **Spin- and overlap-aware training penalties**
-  Modernize useful legacy penalty mechanisms so they integrate cleanly with today's training stack.
-  *Ref:* [Spin-plus Penalty](https://www.nature.com/articles/s43588-024-00730-4).
-
-
 
 ## Long-term Roadmap
 

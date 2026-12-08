@@ -24,9 +24,9 @@ By default, VMC training stops when `loss` becomes NaN
   values it differentiates.
 - If the previous row was finite and the next row becomes NaN with a large jump
   in `total_energy` or `total_energy_var`, the previous optimizer update likely
-  pushed the parameters into an unstable region. Reduce the update size: lower
-  `train.optim.learning_rate.rate`; for KFAC, also consider a smaller
-  `train.optim.norm_constraint` or a larger `train.optim.damping`.
+  pushed the parameters into an unstable region. Reduce the update size by
+  lowering `train.optim.learning_rate.rate`, and for KFAC also consider a
+  smaller `train.optim.norm_constraint` or a larger `train.optim.damping`.
 - If only rare rows spike while most rows are finite, treat it as a local-energy
   tail problem rather than a generic optimizer failure. See
   [Rare Spikes or Heavy Energy Tails](#rare-spikes-or-heavy-energy-tails).
@@ -34,13 +34,13 @@ By default, VMC training stops when `loss` becomes NaN
   `wf.precision` or `*.wavefunction_precision`, test with `standard` precision
   and check the architecture-specific stability notes in <project:wavefunction.md>.
 - Try `jax.enable_x64=true` (with `wf.precision=standard`) to check whether the
-  issue is sensitive to numerical precision by enabling `float64`. Note that
-  model parameters remain `float32` by default, but wavefunction inputs and
-  values, determinant calculations, and similar computations are still affected.
+  issue is sensitive to numerical precision by enabling `float64`. Model
+  parameters remain `float32` by default, while wavefunction inputs, values,
+  determinant calculations, and similar computations promote to `float64`.
 
 If this started after adding custom code, check shapes early. Custom component
-shape bugs often show up first as NaNs or other errors; see
-[Shape Mismatch in Custom Components](#shape-mismatch-in-custom-components).
+shape bugs often show up first as NaNs or other errors (see
+[Shape Mismatch in Custom Components](#shape-mismatch-in-custom-components)).
 
 ### Training Looks Good but Evaluation Gets Worse
 
@@ -129,7 +129,8 @@ signal to act.
 
 If `pmove` stays very high, for example above `0.8`, increase the starting
 proposal width with `sampler.initial_width=...`. If `pmove` stays very low,
-reduce the width instead.
+reduce the width instead (restored checkpoints reuse their saved proposal
+width; see <project:#checkpoint-state-inheritance>).
 
 See <project:sampling.md> for the sampler parameters and adaptation behavior.
 
@@ -144,15 +145,25 @@ train.run.iteration
   Unexpected keyword argument [type=unexpected_keyword_argument, ...]
 ```
 
-**Cause:** typed parsing rejects unknown fields. Common causes include a typo
-such as `train.run.iteration` instead of `train.run.iterations`, keys meant for
-another command (`solver.*` belongs to `jaqmc <app> reference prepare`, not
-`train`), and leftovers from older configs such as `pretrain.reference.*`.
+**Cause:** typed parsing rejects unknown fields. Common causes include:
+
+- A typo, such as `train.run.iteration` instead of `train.run.iterations`.
+- Passing a training YAML or `train_config.yaml` directly to
+  `jaqmc <app> evaluate`, where stage keys (`run`, `writers`) live at the root.
+- Keys meant for another command (for example, `solver.*` belongs to
+  `jaqmc <app> reference prepare`, not `train`) or leftovers from older configs
+  such as `pretrain.reference.*`.
 
 **Fix:**
 
-- Check the spelling of the key named in the error message.
-- Run with `--dry-run` to inspect the resolved config.
+- Check the spelling of the key named in the error message and run `--dry-run`
+  to inspect the resolved config.
+- Keep shared `system` and `wf` settings separate from training-only YAML keys
+  (see [Sharing YAML between `train` and `evaluate`](#sharing-train-eval-yaml)).
+  If you already trained without a split file, copy `system`, `wf`, and any
+  non-default `sampler` or `estimators` settings from `train_config.yaml` into
+  a new evaluation YAML (dropping `train`/`pretrain` sections) and add
+  `workflow.source_path`, `workflow.save_path`, and `run.iterations`.
 - Consult the matching system configuration reference for available fields.
 
 ```{tip}
@@ -171,11 +182,9 @@ ValueError: Impossible s_z=... for N electrons.
 practice, `2 * s_z` must have the same parity as the total number of explicit
 electrons. For example, a 10-electron system cannot have `s_z=0.5`.
 
-**Fix:** for a neutral molecule, count the total electrons and choose a
-compatible `s_z`: `0` for a singlet, `1` for a triplet, and so on. For
-`system.module=atom`, JaQMC fills in the neutral atom's default `s_z`
-automatically from the bundled element table. Override `system.s_z`
-explicitly when you need a different charge or spin state.
+**Fix:** count the total explicit electrons (accounting for any `total_charge`
+or pseudopotentials) and choose a compatible `s_z`: `0` for a singlet, `1` for
+a triplet, and so on.
 
 ### Reference Does Not Match the Configured System
 
@@ -226,27 +235,26 @@ example, if you restore at step 1000, set `train.run.iterations=2000`.
 
 See <project:running-workflows.md> for more on resuming and checkpointing.
 
-### No Checkpoint Found on a Fresh Training Run
-
-**Symptom:** the log shows:
-
-```text
-No checkpoint to restore in: <path>
-```
-
-On the first training run, this is informational. There is no checkpoint yet, so
-training starts from step 0.
-
-### Batch Size Not Divisible by Process Count
+### Batch Size Not Divisible by Device Count
 
 **Symptom:**
+
+```text
+ValueError: Sharding spec ('qmc_batch_axis',) implies that array axis 0 is partitioned D times, but does not evenly divide the dimension size N.
+```
+
+Multi-host runs also check divisibility by process count first and raise:
 
 ```text
 ValueError: Batch size N must be divisible by number of processes P.
 ```
 
-**Fix:** choose a `workflow.batch_size` that divides evenly by the number of JAX
-processes. For example, with 4 processes use a batch size like `4096` or `8192`.
+**Fix:** for a fresh run, choose a `workflow.batch_size` that divides evenly by
+the total number of JAX devices across all processes (for example, `4096` or
+`8192` on 4 devices). When resuming or evaluating an existing checkpoint, the
+saved walker count overrides `workflow.batch_size` (see
+<project:#checkpoint-state-inheritance>), so
+run on a device count that divides the checkpoint's walker count.
 
 ## Custom Component Errors
 
@@ -283,6 +291,7 @@ Include this evidence pack in your issue or discussion:
 - Primary symptom and first bad step.
 - Exact command, YAML files, and resolved config.
 - Seed, checkpoint path, and whether parameters were frozen for comparison.
-- Training and evaluation values for `total_energy`, `total_energy_var`, and
-  `pmove`.
+- Training values for `total_energy`, `total_energy_var`, and `pmove`, plus
+  evaluation values for `total_energy` and `total_energy_var` (or
+  `total_energy_real` and `total_energy_real_var` for complex wavefunctions).
 - The cheapest separating test you already ran and what changed.

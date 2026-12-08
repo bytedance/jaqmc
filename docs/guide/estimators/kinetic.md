@@ -1,8 +1,8 @@
 # Kinetic energy
 
-For configuration options, see the estimator sections of each system's config reference ([molecule](#molecule-estimators), [solid](#solid-estimators), [hall](#hall-estimators)).
+For configuration options, see the estimator sections of each system's config reference under <project:../../systems/index.md>.
 
-The kinetic energy estimator computes the local kinetic energy from the wavefunction Laplacian. Two geometry-specific variants are provided: Euclidean (molecules and solids) and spherical (Haldane sphere / FQHE).
+The kinetic energy estimator computes the local kinetic energy from the wavefunction Laplacian. Two geometry-specific variants are provided: Euclidean (open and periodic systems) and spherical (Haldane sphere for quantum Hall).
 
 ## Euclidean kinetic energy
 
@@ -11,13 +11,13 @@ The local kinetic energy for a single electron configuration is
 $$
 E_\text{kin} = -\frac{1}{2}\frac{\nabla^2 \psi}{\psi}
   = -\frac{1}{2}\left[
-      \nabla^2 \log\psi + |\nabla \log\psi|^2
+      \nabla^2 \log\psi + (\nabla \log\psi) \cdot (\nabla \log\psi)
   \right]
 $$
 
 The second form follows from the chain rule and is what the code uses, since the neural network outputs $\log\psi$ directly.
 
-Computing the Laplacian $\nabla^2 \log\psi = \sum_i \partial^2 \log\psi / \partial r_i^2$ over all $3N$ electron coordinates is the expensive part. The `mode` parameter selects the strategy.
+Computing the Laplacian $\nabla^2 \log\psi = \sum_i \partial^2 \log\psi / \partial r_i^2$ over all $dN$ electron coordinates ($3N$ in 3D, $2N$ in 2D) is the expensive part.
 
 ### Laplacian modes
 
@@ -31,12 +31,19 @@ This avoids materializing the full $O(N^2)$ Hessian. The two modes differ only i
 
 | Mode | JAX primitive | Characteristics |
 |------|---------------|-----------------|
-| `scan` | `jax.lax.scan` | Materializes all iterations; higher memory, faster compilation |
-| `fori_loop` | `jax.lax.fori_loop` | One iteration at a time; constant memory, slower compilation |
+| `scan` | `jax.lax.scan` | Materializes all iterations: higher memory, faster compilation |
+| `fori_loop` | `jax.lax.fori_loop` | One iteration at a time: constant memory, slower compilation |
 
-**`forward_laplacian`** uses JaQMC's :mod:`jaqmc.laplacian` transform and requires JAX >= 0.7.1. Instead of extracting the Hessian diagonal, it propagates Laplacian information alongside the function evaluation in a single forward pass. This avoids the $3N$ sequential JVPs entirely and can be significantly faster for large systems.
+**`forward_laplacian`** uses JaQMC's {mod}`jaqmc.laplacian` transform and requires JAX >= 0.7.1. Instead of extracting the Hessian diagonal, it propagates Laplacian information alongside the function evaluation in a single forward pass. This avoids the $dN$ sequential JVPs entirely and can be significantly faster for large systems.
 
-The default `mode` is version-dependent: `forward_laplacian` on JAX >= 0.7.1, and `scan` on older JAX versions. When `mode=forward_laplacian` and the wavefunction supports reduced-precision Jacobian contractions (such as `fp16_jac`), kinetic evaluation can be accelerated through `wf.precision` or `estimators.energy.kinetic.wavefunction_precision` (see <project:../mixed-precision.md>).
+The default `mode` is version-dependent: `forward_laplacian` on JAX >= 0.7.1, and `scan` on older JAX versions. When using `forward_laplacian`, reduced-precision Jacobian contraction modes such as `fp16_jac` can accelerate kinetic evaluation (see <project:../mixed-precision.md>). To fall back to reverse-mode AD, override `estimators.energy.kinetic.mode`:
+
+```yaml
+estimators:
+  energy:
+    kinetic:
+      mode: scan
+```
 
 Most users can stop at that mode choice. If you need to call the transform
 directly in your own estimator, the extension guide shows the usual
@@ -62,7 +69,7 @@ $\sqrt{Q}$. For $Q = 0$, $A$ vanishes and $|\Lambda|^2/R^2$ reduces to minus
 the Laplace--Beltrami operator on the sphere.
 
 The operator itself is standard (see section 3.10.3 of *Composite Fermions* by
-Jain); the difficulty is numerical. Two distinct singularities must be removed
+Jain), while the difficulty is numerical. Two distinct singularities must be removed
 before the derivatives can be evaluated stably:
 
 1. **Coordinate singularity.** In the usual polar-coordinate representation,
@@ -103,7 +110,7 @@ $$
 
 At the north pole, $(u_N,v_N)=(1,0)$. At the south pole,
 $(u_S,v_S)=(0,1)$. These values do not depend on the arbitrary longitude.
-Using coordinates alone would leave the gauge phase singular; using the local
+Using coordinates alone would leave the gauge phase singular, and using the local
 gauge alone would leave the polar-coordinate factors singular.
 
 ### Converting plane derivatives to sphere derivatives
@@ -165,9 +172,8 @@ energy.
 ## See also
 
 - [Angular momentum](angular-momentum.md) for the conserved $L$
-  observables, which use the same charts and spinor evaluation.
-- Configuration: [Molecule](#molecule-estimators), [Solid](#solid-estimators),
-  Hall [training](#hall-train-estimators) and
-  [evaluation](#hall-estimators)
+  observables, which evaluate the wavefunction via global $\mathrm{SU}(2)$
+  spinor rotations.
+- Configuration: Estimator configuration references under <project:../../systems/index.md>
 - API: {class}`~jaqmc.estimator.kinetic.EuclideanKinetic`, {class}`~jaqmc.estimator.kinetic.SphericalKinetic`
 - Laplacian modes: {class}`~jaqmc.estimator.kinetic.LaplacianMode`

@@ -30,7 +30,7 @@ Swap and extend wavefunctions, samplers, estimators, and optimizers — from con
 :class-card: sd-rounded-3 overflow-hidden
 :shadow: none
 
-Atoms, molecules, and crystals. Extends naturally to other quantum systems.
+Atoms, molecules, crystals, and model Hamiltonians. Extends naturally to other quantum systems.
 ::::
 
 ::::{grid-item-card} {octicon}`terminal;1.5em` Ready to use, ready to modify

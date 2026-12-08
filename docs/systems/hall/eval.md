@@ -74,11 +74,14 @@ proposal.
 ## Writers (`writers.*`)
 
 The evaluation NPY writer is always enabled because its per-step statistics
-are required for digest computation, and it writes to `evaluation_stats.npy`.
-Other writers are disabled by default; add one by setting its `module` key, such
-as `writers.console.module=console` or `writers.csv.module=csv`. The CSV writer
-writes `evaluation_stats.csv` in `workflow.save_path` and takes no extra
-configuration keys.
+are required for digest computation, and it writes to `evaluation_stats.npy`
+(with final summaries and histograms written to `evaluation_digest.npz`, see
+<project:../../guide/analyzing-evaluations.md>).
+Other writers are disabled by default. Add one by setting its `module` key,
+such as `writers.csv.module=csv` or
+`writers.console.module=console writers.console.fields=total_energy_real` (see
+<project:../../guide/writers.md>). The CSV writer writes `evaluation_stats.csv`
+in `workflow.save_path` and takes no extra configuration keys.
 
 ### Console writer (`writers.console.*`)
 
@@ -93,11 +96,26 @@ configuration keys.
 
 Training and evaluation share this estimator collection, with evaluation omitting training `loss_weight` fields (see [training estimators](#hall-train-estimators)). Runtime dependencies such
 as the wavefunction and sphere geometry are wired at startup and omitted from
-YAML. For physics, derivations, and post-processing (including
+YAML. For shared estimator physics (including
 [angular-momentum sector projection](../../guide/estimators/angular-momentum.md)
-and pair-correlation normalization), see
-<project:../../guide/estimators/index.md>. For the API, see
+and [density](../../guide/estimators/density.md)), see
+<project:../../guide/estimators/index.md>. For normalizing saved density and
+pair-correlation histograms, see <project:observables.md>. For the API, see
 [Estimators](../../api-reference/estimators.md).
+
+Because `estimators.angular_projection` reads `total_energy` to form the
+projected energy kernel, keep `estimators.energy.enabled=true` whenever
+`estimators.angular_projection.enabled=true` is enabled:
+
+```yaml
+estimators:
+  energy:
+    enabled: true
+  angular_projection:
+    enabled: true
+    angular_momenta: [0, 1, 2, 3]
+    n_rotations: 16
+```
 
 ```{eval-rst}
 .. config-defaults::

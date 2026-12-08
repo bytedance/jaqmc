@@ -8,15 +8,15 @@ writers.
 
 ## Configuration
 
-For writer config keys, see the configuration reference: [Molecule](#train-writers), [Solid](#solid-train-writers), or [Hall](#hall-train-writers).
+For writer config keys, see the configuration reference under your system's page in <project:../systems/index.md>.
 
 ## Base class
 
 ```{eval-rst}
-.. autoclass:: jaqmc.writer.base.Writer
+.. autoclass:: jaqmc.writer.Writer
    :members:
 
-.. autoclass:: jaqmc.writer.base.Writers
+.. autoclass:: jaqmc.writer.Writers
    :members:
 ```
 

@@ -4,7 +4,7 @@ The sampler draws electron configurations from $|\psi|^2$ using Markov Chain Mon
 
 ## Configuration
 
-For sampler config keys, see the configuration reference: [Molecule](#train-sampler), [Solid](#solid-train-sampler), or [Hall](#hall-train-sampler).
+For sampler config keys, see the configuration reference under your system's page in <project:../systems/index.md>.
 
 ## Protocols
 
@@ -12,10 +12,10 @@ For sampler config keys, see the configuration reference: [Molecule](#train-samp
 .. autoclass:: jaqmc.sampler.SamplerLike
    :members:
 
-.. autoclass:: jaqmc.sampler.base.SamplerInit
+.. autoclass:: jaqmc.sampler.SamplerInit
    :special-members: __call__
 
-.. autoclass:: jaqmc.sampler.base.SamplerStep
+.. autoclass:: jaqmc.sampler.SamplerStep
    :special-members: __call__
 
 .. autoclass:: jaqmc.sampler.base.BatchLogProb

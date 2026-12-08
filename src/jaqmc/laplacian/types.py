@@ -60,7 +60,7 @@ class LapTuple[JacobianT: jnp.ndarray | SparseJacobian](NamedTuple):
         the same pytree node type as the transformed value. For a function that
         returns a ``LapTuple``, each field needs its own axis or partition
         spec. Those values are typically integers, ``None``, or
-        :class:`jax.sharding.PartitionSpec` objects—not derivative arrays. For
+        :obj:`jax.sharding.PartitionSpec` objects—not derivative arrays. For
         batch axis ``a``, ``x`` and ``laplacian`` usually take ``a`` while
         ``jacobian`` takes ``a + 1`` because axis ``0`` is the derivative
         basis.

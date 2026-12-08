@@ -220,7 +220,7 @@ def mean_reduce(
 
 @configurable_dataclass
 class Estimator[DataT: Data](ABC):
-    """Base estimator with default no-op implementations.
+    """Abstract base class for estimators.
 
     An estimator computes an observable quantity through a lifecycle
     with two output paths:
@@ -298,10 +298,12 @@ class Estimator[DataT: Data](ABC):
     ) -> tuple[dict[str, Any], Any]:
         """Compute per-walker values over a batch of walkers.
 
-        The base implementation is a no-op. Override this directly for
+        Subclasses must implement this method. Override it directly for
         estimators that own full-batch logic (e.g. histogram aggregation,
-        stats-only estimators). Inherit from :class:`PerWalkerEstimator` for the
-        common pattern where ``evaluate_single_walker`` is vmapped over walkers.
+        stats-only estimators), or inherit from
+        :class:`~jaqmc.estimator.PerWalkerEstimator` for
+        the common pattern where ``evaluate_single_walker`` is vmapped over
+        walkers.
 
         Args:
             params: Wavefunction parameters.

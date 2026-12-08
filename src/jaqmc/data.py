@@ -183,7 +183,7 @@ class BatchedData[DataT: Data]:
         """Describe how this batched data should be sharded.
 
         Fields listed in ``fields_with_batch`` are assigned a
-        :class:`jax.sharding.PartitionSpec` over ``BATCH_AXIS_NAME``. Unbatched
+        :obj:`jax.sharding.PartitionSpec` over ``BATCH_AXIS_NAME``. Unbatched
         fields receive an empty partition spec, meaning they are shared rather
         than sharded over walkers.
 

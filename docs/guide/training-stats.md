@@ -128,9 +128,11 @@ show_tree(WORKING_DIR)
 
 **Key outputs:**
 - `train_config.yaml` - The resolved configuration used for this run
-- `train_ckpt_*.npz` - Checkpoint files containing parameters and walker states
+- `reference.npz` - Auto-generated orbital reference (workflows with mean-field pretraining, such as `molecule` and `solid`)
+- `pretrain_ckpt_*.npz`, `pretrain_stats.npy`, `pretrain_stats.csv` - Checkpoints and statistics from pretraining (when the workflow includes a pretraining stage)
+- `train_ckpt_*.npz` - Checkpoint files containing trained parameters and walker states
 - `train_stats.npy` - Structured NumPy array file with training statistics (energy, variance, etc.)
-- `train_stats.csv` - CSV file with the same statistics for easy analysis
+- `train_stats.csv` - CSV file with the scalar training statistics for easy analysis
 
 +++
 
@@ -223,7 +225,7 @@ plt.show()
 
 ### MCMC Acceptance Rate
 
-The acceptance rate (`pmove`) measures how often proposed electron moves are accepted. Values in 0.3–0.7 are acceptable; the sampler auto-tunes the step width to keep `pmove` in the 0.50–0.55 target range:
+The acceptance rate (`pmove`) measures how often proposed electron moves are accepted. Values in 0.3–0.7 are acceptable, and the sampler adapts the proposal step size toward the 0.50–0.55 target range. Short runs like this 100-iteration tutorial often stay above the target range before adaptation settles, while longer production runs gradually converge into the band:
 
 ```{code-cell} ipython3
 fig, ax = plt.subplots(figsize=(8, 4))
@@ -243,18 +245,25 @@ plt.tight_layout()
 plt.show()
 ```
 
-**Note on acceptance rate:** Short training runs (like this 100-iteration tutorial) often show acceptance rates above the optimal range. Don't worry — JaQMC uses an **adaptive step size strategy** that automatically adjusts the MCMC proposal step size. In longer production runs, the acceptance rate gradually stabilizes within the target range.
-
 +++
 
-## Reporting Energies
+## Monitoring Convergence vs. Reporting Energies
 
-When reporting VMC energies (e.g., in a paper), keep the following in mind:
+Training updates wavefunction parameters on every step, so consecutive steps
+sample **different wavefunctions**. Even over the final 10–20% of training, a
+windowed mean of `total_energy` includes optimization drift and sampling bias
+that blocking analysis cannot remove.
 
-- **Discard the burn-in period.** The first portion of training is far from converged. Only use the final 10–20% of steps for energy estimates.
-- **Average over steps.** The mean of `total_energy` over the selected window gives your variational energy estimate.
-- **Statistical error.** Each training step's energy is correlated with neighboring steps because the MCMC walkers evolve continuously. A naive standard error (standard deviation / $\sqrt{N}$) will **underestimate** the true uncertainty. For publication-quality error bars, use **block averaging** (also called "blocking analysis"): group consecutive steps into blocks, compute the mean energy per block, and take the standard error of those block means. Increase the block size until the standard error plateaus — that plateau value is the correct statistical uncertainty.
-- **Evaluation stage.** For the most reliable final energy, run a separate evaluation (no parameter updates) after training is complete. This avoids any bias from ongoing optimization. See <project:analyzing-evaluations.md> for a full walkthrough.
+- **Use training statistics for convergence diagnostics.** Check that
+  `total_energy` has plateaued, `total_energy_var` has stabilized, and `pmove`
+  stays near the target range. A mean over the final 10–20% of steps is useful
+  only as a rough progress check.
+- **Run evaluation for reportable energies.** For any reported or
+  publication-quality energy and statistical uncertainty, run a separate
+  evaluation stage (`jaqmc <app> evaluate`), which freezes wavefunction
+  parameters and writes per-step samples to `evaluation_stats.npy` for blocking
+  analysis. See <project:analyzing-evaluations.md> for the full walkthrough and
+  the [reporting checklist](running-workflows.md#reporting-checklist).
 
 ## Summary
 

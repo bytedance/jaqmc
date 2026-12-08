@@ -834,10 +834,10 @@ class ConfigDefaults(SphinxDirective):
                 continue
 
             cls_ref = _format_class_ref(field_cls)
-            en_str = (
-                "always"
-                if not is_togglable
-                else f"{_format_value(en_val)} (``{en_key}``)"
+            type_str = (
+                f"{cls_ref} · Enabled: {_format_value(en_val)} (``{en_key}``)"
+                if is_togglable
+                else cls_ref
             )
             children = self._collect_dataclass_items(
                 field_cls, field_key, child_instance, anchor_scope
@@ -846,7 +846,7 @@ class ConfigDefaults(SphinxDirective):
                 ConfigDefaultEntry(
                     key=field_key,
                     default_str="",
-                    type_str=f"{cls_ref} · Enabled: {en_str}",
+                    type_str=type_str,
                     description=desc or None,
                     children=children or None,
                     classes=("config-defaults-item-group",) if children else (),

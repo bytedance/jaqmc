@@ -1,7 +1,7 @@
 # Copyright (c) 2025-2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
-"""Linear alkane geometry builder."""
+"""Linear alkane geometry builder (internal developer shortcut for benchmarks)."""
 
 import math
 
@@ -20,7 +20,17 @@ _TETRAHEDRAL_ANGLE_RAD = math.radians(109.4712)
 
 @configurable_dataclass
 class AlkaneBuilder:
-    """Builder for a linear alkane chain."""
+    """Builder for a linear alkane chain ``C_(2n) H_(4n+2)``.
+
+    ``repeat_num=1`` builds ethane, ``repeat_num=2`` builds butane, and so on.
+
+    Args:
+        repeat_num: Number of repeated ``C2H4`` units in the chain.
+        pp: Pseudopotential specification. Can be ``None`` (all-electron), a
+            string (e.g., ``"ccecp"``), or a per-element mapping (e.g.,
+            ``{"C": "ccecp"}``).
+        electron_init_width: Width of Gaussian for electron initialization.
+    """
 
     repeat_num: int = 1
     pp: str | dict[str, str] | None = None

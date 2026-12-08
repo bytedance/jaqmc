@@ -20,10 +20,10 @@ Without that key, JaQMC resolves the reference in this order:
 3. If neither file exists, process 0 runs a default UHF PySCF job in a
    temporary directory and writes `workflow.save_path/reference.npz`. The
    automatic basis is `cc-pVDZ` for all-electron elements and `ccecpccpvdz`
-   for `ccecp` and PH elements; other ECP families have no automatic basis and
+   for `ccecp` and PH elements. Other ECP families have no automatic basis and
    need a prepared reference. Automatic generation also requires each atom to
    use the effective charge derived from `system.pp`; custom per-atom charges
-   need a prepared reference.
+   need a converted reference.
 
 An explicit `reference=` path skips this search and is loaded directly. Training
 does not search the job directory written by
@@ -48,9 +48,8 @@ automatic basis, and solver input that can be inspected before execution.
 training, passed with `--yml` files or as CLI overrides. It reads only
 `system.*`, `solver.*`, and the root-level `logging.*` keys (see
 <project:../../guide/runtime-configuration.md>), rejecting other keys such as
-`workflow.*` or `pretrain.*`. The command writes a standalone PySCF job (the
-solver input only, no QMC) into `--output`, and the generated directory contains
-`input.py`.
+`workflow.*` or `pretrain.*`. The command writes a standalone PySCF job (the solver input only, no QMC) into
+`--output`, and the generated directory contains `input.py`.
 
 ### Automatic solver execution
 

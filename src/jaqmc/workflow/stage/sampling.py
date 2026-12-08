@@ -43,7 +43,7 @@ class SamplingState(StageState, metaclass=JAXDataclassMeta):
     estimator_state: Any
 
     def partition(self) -> Self:
-        """Return a matching pytree of :class:`~jax.sharding.PartitionSpec`."""
+        """Return a matching pytree of :obj:`~jax.sharding.PartitionSpec`."""
         return jax.tree.map(
             lambda x: (
                 x.partition_spec
@@ -153,8 +153,8 @@ class SamplingStageBuilder:
 class SamplingWorkStage(WorkStage):
     """Base class for sampling-based work stages.
 
-    Provides shared burn-in logic. Subclasses implement
-    :meth:`compute_step` and :meth:`loop`.
+    Provides shared burn-in logic. Subclasses implement ``compute_step`` and
+    :meth:`~jaqmc.workflow.stage.WorkStage.loop`.
     """
 
     sample_plan: SamplePlan

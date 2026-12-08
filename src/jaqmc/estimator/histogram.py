@@ -23,7 +23,7 @@ class HistogramEstimator(Estimator):
     Subclasses must implement:
 
     - :meth:`_histogram_spec` — return ``(bins, ranges)`` for
-      :func:`jnp.histogramdd`.
+      :func:`jax.numpy.histogramdd`.
     - :meth:`extract` — return values to histogram, shape ``(..., ndim)``.
 
     Weighted histograms additionally override :meth:`_weights`, which
@@ -33,12 +33,13 @@ class HistogramEstimator(Estimator):
     The histogram and its Kahan compensation array are replicated across
     devices.  Each step, the per-device counts are summed across devices
     before being accumulated, so every device holds the same totals.
-    No per-step statistics are produced (:meth:`reduce` and
-    :meth:`finalize_stats` return empty dicts).  The final histogram is
-    produced by :meth:`finalize_state`, which returns raw counts.  The
-    step count is provided by the work stage.  Normalization to physical
-    density is left to post-processing since the correct measure depends
-    on the coordinate system.
+    No per-step statistics are produced
+    (:meth:`~jaqmc.estimator.Estimator.reduce` and
+    :meth:`~jaqmc.estimator.Estimator.finalize_stats` return empty dicts).
+    The final histogram is produced by :meth:`finalize_state`, which returns
+    raw counts.  The step count is provided by the work stage.  Normalization
+    to physical density is left to post-processing since the correct measure
+    depends on the coordinate system.
 
     **Kahan summation** prevents floating-point error from accumulating
     over tens of thousands of evaluation steps.  Each step's histogram
@@ -63,7 +64,7 @@ class HistogramEstimator(Estimator):
     def _histogram_spec(
         self,
     ) -> tuple[int | tuple[int, ...], list[tuple[float, float]]]:
-        """Return ``(bins, ranges)`` for :func:`jnp.histogramdd`.
+        """Return ``(bins, ranges)`` for :func:`jax.numpy.histogramdd`.
 
         ``bins`` is either a single int (same bin count for every
         dimension) or a tuple of per-dimension bin counts.  ``ranges``
@@ -75,7 +76,7 @@ class HistogramEstimator(Estimator):
         """Return values to histogram.
 
         The returned array is reshaped to ``(-1, ndim)`` before being
-        passed to :func:`jnp.histogramdd`, where *ndim* is the number
+        passed to :func:`jax.numpy.histogramdd`, where *ndim* is the number
         of ranges returned by :meth:`_histogram_spec`.
         """
         raise NotImplementedError
@@ -97,7 +98,7 @@ class HistogramEstimator(Estimator):
         """Compute the histogram counts for one evaluation step.
 
         The default implementation bins the :meth:`extract` output
-        with :func:`jnp.histogramdd`, applying :meth:`_weights` when
+        with :func:`jax.numpy.histogramdd`, applying :meth:`_weights` when
         provided.
 
         Returns:

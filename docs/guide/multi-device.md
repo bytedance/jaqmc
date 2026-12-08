@@ -52,15 +52,9 @@ jaqmc molecule train \
   distributed.process_id=0
 ```
 
-| Key | Default | Description |
-|-----|---------|-------------|
-| `distributed.coordinator_address` | `null` | IP:port of process 0 (the coordinator). A non-null value enables multi-host. |
-| `distributed.num_processes` | `1` | Total number of processes across all machines. |
-| `distributed.process_id` | `0` | ID of the current process (0 to N-1). |
-| `distributed.initialization_timeout` | `300` | Timeout (seconds) waiting for all processes to connect. |
-| `distributed.wait_second_before_connect` | `10.0` | Seconds non-coordinator processes wait before connecting, giving the coordinator time to start listening. |
+Multi-host mode activates only when `distributed.coordinator_address` is set and `distributed.num_processes > 1`. See [Distributed runtime (`distributed.*`)](runtime-configuration.md#distributed-runtime-distributed) for the full list of `distributed.*` keys, defaults, and connection timeout options.
 
-`batch_size` must be divisible by `num_processes` (raises `ValueError` otherwise). Each process gets `batch_size / num_processes` walkers, which are then [split further across its local GPUs](#how-walkers-are-distributed).
+`batch_size` must be divisible by the total number of JAX devices (`num_processes * local_device_count`, raising `ValueError` otherwise). Each process gets `batch_size / num_processes` walkers, which are then [split further across its local GPUs](#how-walkers-are-distributed).
 
 ### Shared storage
 
@@ -142,7 +136,7 @@ workflow and initialize its process-wide settings before invocation:
 from jaqmc.app.molecule.workflow import MoleculeTrainWorkflow
 
 workflow = MoleculeTrainWorkflow.from_config(my_config_dict)
-workflow.initialize_runtime()  # no-op for single-process runs
+workflow.initialize_runtime()  # applies logging/JAX flags and optional distributed init
 workflow()
 ```
 
@@ -159,7 +153,7 @@ distributed:
   process_id: 1
 ```
 
-JAX requires distributed initialization to happen before process- or device-dependent runtime setup. In JaQMC, {meth}`~jaqmc.workflow.base.Workflow.initialize_runtime` applies logging and JAX-global flags first, then initializes the distributed runtime so that all startup settings apply before any device-dependent setup.
+JAX requires distributed initialization to happen before process- or device-dependent runtime setup. In JaQMC, {meth}`~jaqmc.workflow.Workflow.initialize_runtime` applies logging and JAX-global flags first, then initializes the distributed runtime so that all startup settings apply before any device-dependent setup.
 
 ## Simulating Multiple Devices in Tests
 

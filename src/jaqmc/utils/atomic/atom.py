@@ -16,10 +16,14 @@ class Atom:
     Args:
         symbol: Chemical element symbol (e.g. ``"H"``, ``"Fe"``).
         coords: 3D Cartesian coordinates in Bohr.
-        charge: Effective charge seen by valence electrons. Resolved
-            later from system pseudopotential context when omitted.
+        charge: Effective charge seen by valence electrons. Resolved in
+            ``__init__`` as ``atomic_number - core_electrons`` when omitted.
         pp: Optional pseudopotential applied to this atom. ``"ph"`` selects
             PH treatment; any other string is interpreted as a PySCF ECP name.
+
+    Attributes:
+        core_electrons: Number of core electrons replaced by ``pp`` (0 for
+            all-electron atoms).
     """
 
     symbol: str

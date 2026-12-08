@@ -34,13 +34,13 @@ If you decorate a function with `@custom_laplacian` but never register
 but it raises an error if the transformed path reaches it.
 
 This page focuses on the helper-level custom-rule API. The underlying staged
-primitive and registry machinery stay below that public surface and usually do
-not matter unless you are debugging the internals of custom-rule dispatch.
+primitive machinery stays below that public surface and usually does not matter
+unless you are debugging the internals of custom-rule dispatch.
 
 If a custom rule only handles some input patterns, it can raise
 {class}`~jaqmc.laplacian.AutoLaplacianFallback` for the unsupported cases. That
-delegates the current call back to the interpreter's dense automatic-rule path
-instead of forcing you to encode every branch in one handwritten rule.
+delegates the current call back to the interpreter's standard automatic-rule
+path instead of forcing you to encode every branch in one handwritten rule.
 
 ## Flax Module Methods
 
@@ -88,13 +88,12 @@ If the custom handler does not support the internal sparse payloads, access the 
 Only use {attr}`~jaqmc.laplacian.LapTuple.jacobian` when you plan to handle sparsity.
 Dense Jacobians use a leading derivative basis, so rule algebra should sum over
 axis `0` when contracting basis contributions. Scalar-output Jacobians may need
-to broadcast over value axes; use `dense_jacobian` rather than assuming the raw
-`jacobian` storage already has every output axis materialized.
+to broadcast over value axes, so use `dense_jacobian` rather than assuming the
+raw `jacobian` storage already has every output axis materialized.
 
 When registering a rule, JaQMC warns if the rule closes over nontrivial Python
-state. Because rules are recovered lazily from a registry, later mutations of
-captured state may not be visible to JAX staging. Prefer passing changing
-values as explicit function arguments.
+state. Later mutations of captured state may not be visible to JAX staging once
+traced. Prefer passing changing values as explicit function arguments.
 
 Keyword arguments are not supported through the custom primitive. If you need
 fixed keyword arguments, bind them first with {func}`~functools.partial` or wrap the
@@ -117,3 +116,9 @@ from jaqmc.laplacian.precision import scaled_einsum
 def contract_jacobian(jac, weight):
     return scaled_einsum("nij,jk->nik", jac, weight)
 ```
+
+## See Also
+
+- <project:index.md> for calling `forward_laplacian` directly in estimators
+- <project:internals.md> for primitive dispatch, sparse Jacobians, and dense-fallback debugging
+- <project:/api-reference/laplacian.md> for the public Forward Laplacian API

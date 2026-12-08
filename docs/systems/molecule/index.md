@@ -125,7 +125,7 @@ that generate the underlying configuration for you.
 
 For a single atom, `system.module=atom` is a shortcut. You provide the element
 symbol, and JaQMC places it at the origin and fills in the default `s_z` for
-the neutral atom automatically. By default it uses the all-electron charge;
+the neutral atom automatically. By default it uses the all-electron charge, and
 when `system.pp` selects a pseudopotential for that atom, the derived explicit
 electron count switches to the corresponding valence count automatically.
 
@@ -219,12 +219,9 @@ Pretraining matches the neural wavefunction to mean-field orbitals. When
 pretraining is enabled and no `reference=` path is given,
 `jaqmc molecule train` reuses one from the run directory or generates one with
 a PySCF Hartree-Fock calculation. Automatic generation covers all-electron,
-`ccecp`, and PH systems when each atom uses the effective charge derived from
-`system.pp`. Custom per-atom charges and other ECP families need a prepared
-reference. The `jaqmc molecule reference prepare` command exposes the PySCF
-input, supports non-default bases, and creates reusable files. Training accepts
-the resulting `reference.npz` through `reference=`. The complete workflow is
-described in <project:reference.md>.
+`ccecp`, and PH systems. For non-default bases or other ECP families, prepare a
+reusable `reference.npz` and pass it through `reference=`. The complete
+workflow is described in <project:reference.md>.
 
 ## Estimators
 
@@ -281,21 +278,26 @@ For faster production runs, see <project:/guide/multi-device.md> and <project:/g
 
 ## Where To Go Next
 
-The molecule workflow uses FermiNet and KFAC by default. To switch
-architectures or optimizers:
+The molecule workflow uses FermiNet and KFAC by default. Keep your system
+YAML (omitting it falls back to the default single helium atom) and give each
+comparison run its own `workflow.save_path`:
 
 ```bash
 # Use LapNet instead of FermiNet
-jaqmc molecule train wf.module=lapnet
+jaqmc molecule train --yml water.yml workflow.save_path=./runs/water-lapnet \
+  wf.module=lapnet
 
 # Use Psiformer instead of FermiNet
-jaqmc molecule train wf.module=psiformer
+jaqmc molecule train --yml water.yml workflow.save_path=./runs/water-psiformer \
+  wf.module=psiformer
 
-# Use Adam instead of KFAC
-jaqmc molecule train train.optim.module=optax:adam
+# Use Adam instead of KFAC (set a first-order learning rate)
+jaqmc molecule train --yml water.yml workflow.save_path=./runs/water-adam \
+  train.optim.module=optax:adam train.optim.learning_rate.rate=1e-3
 
 # Reduce network size for faster experiments
-jaqmc molecule train wf.hidden_dims_single='[128, 128]' wf.hidden_dims_double='[16, 16]'
+jaqmc molecule train --yml water.yml workflow.save_path=./runs/water-small \
+  wf.hidden_dims_single='[128, 128]' wf.hidden_dims_double='[16, 16]'
 ```
 
 After you can run a basic molecule workflow, these pages cover the usual next

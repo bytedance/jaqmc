@@ -339,7 +339,7 @@ def nu_distance(
 
     References:
         - `Phys. Rev. B 94, 035157 (2016) <https://doi.org/10.1103/PhysRevB.94.035157>`_
-        - `Nat Commun 13, 1 (2022) <https://doi.org/10.1038/s41467-022-35627-1>`_
+        - `Nat Commun 13, 7895 (2022) <https://doi.org/10.1038/s41467-022-35627-1>`_
     """
     w = jnp.einsum("...ijk,lk->...ijl", xea, b)
     mod = (w + jnp.pi) // (2 * jnp.pi)

@@ -57,7 +57,7 @@ class MoleculeWavefunction(WavefunctionLike[MoleculeData, RealLogDetOutput], Pro
     ) -> tuple[jnp.ndarray, jnp.ndarray]:
         r"""Returns (phase, log|psi|) given parameters and data.
 
-        Phase is :math:`\\pm 1` for real wavefunctions, or a complex
+        Phase is :math:`\pm 1` for real wavefunctions, or a complex
         unit value for complex wavefunctions.
 
         Args:

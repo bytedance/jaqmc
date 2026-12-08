@@ -39,11 +39,11 @@ $$
 \right)\tilde{\delta}.
 $$
 
-Here `robust_gamma` chooses the low-curvature fallback:
+Here `robust_gamma` chooses the low-curvature fallback $\gamma$:
 
-- `robust_gamma=null` recovers standard damped SR.
-- `robust_gamma=1.0` gives the older robust-SR behavior, which falls back to ordinary gradient descent in weak modes.
-- `robust_gamma="sqrt"` is the current default. It falls back more aggressively than gradient descent but less aggressively than standard SR.
+- `robust_gamma=null` sets $\gamma = 1 / \lambda$ and recovers standard damped SR.
+- `robust_gamma=1.0` sets $\gamma = 1.0$, giving the older robust-SR behavior that falls back to ordinary gradient descent in weak modes.
+- `robust_gamma="sqrt"` sets $\gamma = 1 / \sqrt{\lambda}$ (the current default). For $\lambda < 1$, it suppresses weak modes more than standard damped SR ($1 / \sqrt{\lambda} < 1 / \lambda$) while taking larger weak-mode steps than gradient descent ($1 / \sqrt{\lambda} > 1$).
 
 The key idea is still a soft switch:
 
@@ -88,24 +88,26 @@ In practice, that means:
 
 ## MARCH: Add an Adaptive Per-Parameter Metric
 
-MARCH introduces a diagonal metric $M$ so that volatile parameters are scaled down before the SR solve.
-
-JaQMC supports two ways to estimate that metric:
-
-- `march_mode=diff`: uses squared update differences, $(\delta_k - \delta_{k-1})^2$.
-- `march_mode=var`: uses score variance along the sample axis, derived from the diagonal of $O^T O$.
-
-The optimizer stores an exponential moving average
+MARCH introduces a diagonal metric $M$ so that volatile parameters are scaled down before the SR solve. The optimizer tracks an exponential moving average initialized to ones ($v_0 = \mathbf{1}$):
 
 $$
-v_k = \beta v_{k-1} + (1 - \beta)\tilde{v},
+v_k = \beta v_{k-1} + (1 - \beta)\tilde{v}
 $$
 
-then forms the diagonal scaling
+and forms the diagonal scaling
 
 $$
-M^{-1} = \operatorname{diag}\left(\frac{1}{\sqrt{v_k + \epsilon}}\right).
+M^{-1} = \operatorname{diag}\left(\frac{1}{\sqrt{v + \epsilon}}\right).
 $$
+
+JaQMC supports two choices for the per-step estimate $\tilde{v}$:
+
+- `march_mode=var` (default): sets $\tilde{v}$ to the mean-normalized
+  per-parameter score variance along the sample axis (the diagonal of $O^T O$),
+  updating $v_k$ before forming $M^{-1}$ and solving for $\delta_k$.
+- `march_mode=diff`: forms $M^{-1}$ from $v_{k-1}$ before the solve, then
+  updates $v_k$ with squared update differences
+  $\tilde{v} = (\delta_k - \delta_{k-1})^2$ afterward.
 
 The result is a hybrid update:
 
@@ -193,12 +195,12 @@ Start with JaQMC's SR defaults. They use `robust_gamma="sqrt"` together with SPR
 Reach for these settings when something specific goes wrong:
 
 - Training is unstable or the SR solve looks ill-conditioned: increase `damping` or tighten `max_cond_num`.
-- Training is stable but too sluggish: try reducing `damping` slightly, or try `train.optim.robust_gamma=null` if you want weaker fallback and behavior closer to standard damped SR.
+- Training is stable but too sluggish: try reducing `damping` slightly, or try `train.optim.robust_gamma=null` to remove weak-mode suppression and recover standard damped SR.
 - Weak-curvature directions look too jumpy: try `train.optim.robust_gamma=1.0` for the more conservative legacy robust-SR fallback.
 - Momentum seems to cause overshoot or oscillation: lower `spring_mu` or disable SPRING with `train.optim.spring_mu=null`.
 - You want simpler SR behavior for an ablation or comparison: disable MARCH with `train.optim.march_beta=null`.
 - You want the step norm tied directly to the learning-rate schedule: keep `train.optim.max_norm=fixed`. Use a float if you want an explicit cap, or `null` if you want no norm constraint.
-- Memory use is too high: lower `score_chunk_size` (for example to `128` or `256` walkers per backward chunk) or increase `gram_num_chunks` (for example from `1` to `2` or `4` parameter chunks). Keep chunks as large and few as fits in GPU memory, since tiny `score_chunk_size` values serialize `grad_logpsi` and large `gram_num_chunks` values (`16+`) add multi-GPU `all_to_all` overhead.
+- Memory use is too high: lower `score_chunk_size` below the default `128` (for example to `64` or `32` walkers per backward chunk) or increase `gram_num_chunks` above the default `4` (for example to `8`, or set `null` to auto-select). Keep chunks as large and few as fits in GPU memory, since tiny `score_chunk_size` values serialize `grad_logpsi` and large `gram_num_chunks` values (`16+`) add multi-GPU `all_to_all` overhead.
 - SR step time is high: set `train.optim.gram_dot_prec=F16` (or `F16_X3` when $\lambda \le 10^{-5}$), and on GPUs without full-rate FP64 Tensor Cores (such as H20), also set `train.optim.gram_solve_prec=F32_PCG`.
 
 `march_mode=var` is the default because it builds the adaptive metric from current score variance, which is usually a good general-purpose choice. Use `march_mode=diff` mainly when you specifically want the metric to track update volatility instead.

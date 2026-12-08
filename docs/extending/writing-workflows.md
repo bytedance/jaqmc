@@ -1,19 +1,30 @@
 # Writing Workflows
 
-This tutorial walks through building a complete QMC workflow or a new system/app from scratch, using the hydrogen atom example ({ghsrc}`src/jaqmc/app/hydrogen_atom.py`) as a guide.
+This tutorial walks through building a complete QMC workflow from scratch, using the hydrogen atom example ({ghsrc}`src/jaqmc/app/hydrogen_atom.py`) as a guide.
 
-This page is for framework developers writing workflow code. For day-to-day execution,
-resume/evaluate recipes, and output interpretation, see <project:../guide/running-workflows.md>.
+It is aimed at framework developers writing workflow code. For running existing
+workflows, resuming or evaluating runs, and interpreting outputs, see
+<project:../guide/running-workflows.md>.
 
 ## Prerequisites
 
 Before starting, make sure you have:
 
-- Basic proficiency in Python
-- Working familiarity with the JAX concepts JaQMC relies on. If you are new to JAX, read <project:../extending/jax-for-jaqmc.md> first, then come back here.
+- Proficiency in Python
+- Working knowledge of the JAX concepts JaQMC relies on (see <project:jax-for-jaqmc.md> if you are new to JAX)
 - Basic familiarity with [Flax Linen](inv:flax:*:doc#index)
-- Familiarity with core quantum mechanics concepts (wavefunctions, potential energy, observables)
-- JaQMC installed (follow the instructions in <project:../getting-started/quick-start.md>)
+- Core quantum mechanics concepts (wavefunctions, potential energy, observables)
+- JaQMC installed (see <project:../getting-started/quick-start.md>)
+
+## What You Will Build
+
+This tutorial builds a VMC solver for the one-electron hydrogen atom with the
+trial wavefunction $\psi(r) = \exp(\alpha r)$, optimizing $\alpha$ toward the
+exact ground state ($\alpha = -1$, $E = -0.5\text{ Ha}$). You will first define
+the physical components in Steps 1–4 (runtime data, wavefunction, potential
+energy estimator, and walker initializer). Next, you will assemble them into
+configurable training and evaluation workflows in Steps 5–6, and finally expose
+the workflow as a CLI command in Step 7.
 
 ## Step 1: Define Data Structures
 
@@ -24,123 +35,163 @@ Define a typed data container for your runtime inputs:
 ```
 
 {class}`~jaqmc.data.Data` subclasses are automatically registered as JAX
-PyTrees, so they flow through `jit`, `grad`, and `vmap` seamlessly. On the
-common path, define `Data` from the single-walker point of view: per-walker
-particle coordinates live in fields such as `electrons`, and batching is added
-later by the framework. The full built-in convention is documented in
-<project:runtime-data-conventions.md>; you can treat its
-advanced batching section as optional on a first pass.
+PyTrees, so they flow through `jit`, `grad`, and `vmap` seamlessly. In most
+cases, define `Data` for a single walker: per-walker particle coordinates live
+in fields such as `electrons`, and the framework adds batching later. See
+<project:runtime-data-conventions.md> for the full data convention.
 
-:::{admonition} What goes in Data?
+:::{admonition} What goes in `Data`?
 :class: tip
 
-Put values that **change at runtime** in `Data` — like particle coordinates.
+Put values that **change at runtime** in `Data`, such as particle coordinates.
 Values that **determine array shapes or control flow** (for example,
-`n_particles` and `ndim`) belong in the config, because JAX needs to know them
-at compile time.
+`n_particles` and `ndim`) belong in the configuration, because JAX needs to
+know them at compile time.
 :::
 
 ## Step 2: Implement the Wavefunction
 
-Define a variational wavefunction — a parameterized model that returns $\log|\psi|$ for numerical stability. For hydrogen, $\psi(r) = \exp(\alpha \cdot r)$:
+Define a variational wavefunction as a parameterized model that returns
+$\log|\psi|$ for numerical stability. For hydrogen, $\psi(r) = \exp(\alpha r)$:
 
 ```{literalinclude} ../../src/jaqmc/app/hydrogen_atom.py
 :pyobject: HydrogenAtom
 ```
 
-The {class}`~jaqmc.wavefunction.Wavefunction` base class is a Flax/Linen [`nn.Module`](inv:flax:py:class#flax.linen.Module). You implement `__call__(data)` as the model definition, while the framework calls `evaluate(params, data)`, a JaQMC wrapper over Flax's {meth}`~flax.linen.Module.apply` that takes explicit `params` so it can be differentiated with respect to them.
+The {class}`~jaqmc.wavefunction.Wavefunction` base class is a Flax Linen
+[`nn.Module`](inv:flax:py:class#flax.linen.Module). You implement
+`__call__(data)` to define the forward pass. The framework then invokes
+{meth}`~jaqmc.wavefunction.Wavefunction.evaluate` (`evaluate(params, data)`), a
+wrapper around Flax's {meth}`~flax.linen.Module.apply` that takes `params`
+explicitly for differentiation.
 
 ## Step 3: Create the Potential Energy Estimator
 
-An estimator subclasses `PerWalkerEstimator` and implements
-`evaluate_single_walker`:
+JaQMC already provides built-in kinetic
+({class}`~jaqmc.estimator.kinetic.EuclideanKinetic`) and total energy
+({class}`~jaqmc.estimator.total_energy.TotalEnergy`) estimators, so you only
+need to implement the system-specific potential energy. Subclass
+{class}`~jaqmc.estimator.PerWalkerEstimator` and implement
+{meth}`~jaqmc.estimator.PerWalkerEstimator.evaluate_single_walker`:
 
 ```{literalinclude} ../../src/jaqmc/app/hydrogen_atom.py
 :pyobject: PotentialEnergy
 ```
 
-`evaluate_single_walker` receives the wavefunction parameters, one walker,
-values from earlier estimators, the estimator state, and a random key. Values
-from earlier estimators support derived quantities such as total energy, while
-the state carries data across iterations. A simple estimator can ignore inputs
-it does not need.
-
-The ``energy:`` prefix is a naming convention: any estimator that returns a key starting with ``energy:`` contributes to the total energy, which becomes the VMC optimization target. A {class}`~jaqmc.estimator.total_energy.TotalEnergy` estimator auto-sums all ``energy:``-prefixed keys into a ``total_energy`` value — you'll use it in Step 5.
+`evaluate_single_walker` operates on one walker at a time and returns
+`(stats_dict, state)`. Any unused parameters in the method signature can be
+ignored. Returning a key with the `energy:` prefix tells `TotalEnergy` to
+include it in `total_energy`, which becomes the VMC optimization target.
+Decorating the class with {deco}`~jaqmc.utils.config.configurable_dataclass`
+registers it with JaQMC's YAML and CLI configuration system (see
+<project:configuration.md>).
 
 ## Step 4: Initialize Walker Data
 
-The data initializer generates the starting runtime data for the whole local
-walker batch. In the hydrogen example that means electron positions. The
-workflow calls it with ``size`` (the number of walkers sampled in parallel) and
-a JAX PRNG key:
+The data initializer generates the starting electron positions for a local
+walker batch. The workflow calls it with `size` (the local batch size for this
+process, rather than the global batch size) and a JAX PRNG key:
 
 ```{literalinclude} ../../src/jaqmc/app/hydrogen_atom.py
 :pyobject: data_init
 ```
 
-This is one place where the single-walker mental model needs one extra detail:
-`data_init` does not return one walker at a time. In simple examples it returns
-a plain {class}`~jaqmc.data.Data` object whose sampled field already has a
-leading batch axis, and JaQMC wraps that with the default batching metadata.
-Return explicit {class}`~jaqmc.data.BatchedData` yourself when your workflow
-needs non-default batched fields or shared fields. The reference page
-<project:runtime-data-conventions.md> covers that contract.
-
-The default batching strategy is:
-
-- `size` is the local batch size for this process, not the total global batch size.
-- If `data_init` returns plain `Data`, JaQMC assumes the field named
-  `electrons` is already batched with a leading walker axis.
-  Any other fields in that `Data` object are treated as shared across walkers.
+Unlike `Data` and `PerWalkerEstimator`, `data_init` constructs an entire batch
+rather than a single walker. When it returns a plain {class}`~jaqmc.data.Data`
+object, JaQMC assumes `electrons` already has a leading walker axis and treats
+any other fields as shared across walkers. Return a
+{class}`~jaqmc.data.BatchedData` instance when your workflow needs non-default
+batched or shared fields (see <project:runtime-data-conventions.md>).
 
 ## Step 5: Build the Training Workflow
 
-With the individual pieces ready, the workflow dataclass defines the available
-options and builds its runtime stage when it is invoked:
+With the individual pieces in place, you can assemble them into a configurable
+workflow in three parts: grouping the estimators, declaring the shared workflow
+fields, and wiring the training stage.
+
+### 1. Group Estimators
+
+Subclass {class}`~jaqmc.estimator.EstimatorCollection` to organize estimators
+into a nested configuration tree (`estimators.energy.*` and
+`estimators.density.*`):
+
+```{literalinclude} ../../src/jaqmc/app/hydrogen_atom.py
+:pyobject: HydrogenEnergyEstimators
+```
+
+```{literalinclude} ../../src/jaqmc/app/hydrogen_atom.py
+:pyobject: HydrogenEstimators
+```
+
+Because fields run in declaration order, `total` receives the `energy:kinetic`
+and `energy:potential` outputs computed earlier in the collection. See
+<project:custom-components/estimators.md> for more on how estimator collections
+work.
+
+### 2. Declare Shared Fields
+
+Since training and evaluation share the same wavefunction, sampler, and
+estimators, declare those fields once in a shared base dataclass:
+
+```{literalinclude} ../../src/jaqmc/app/hydrogen_atom.py
+:pyobject: HydrogenAtomWorkflowBase
+```
+
+Each field's default value sets its YAML and CLI default. Annotating a field
+with {class}`~jaqmc.utils.config.ModuleConfig` lets users swap its
+implementation from configuration (see <project:configuration.md>), while
+{func}`~jaqmc.estimator.WithToggles` adds an `enabled` toggle to `density` and
+leaves it off by default.
+
+### 3. Wire the Training Stage
+
+The training workflow subclasses `HydrogenAtomWorkflowBase` and
+{class}`~jaqmc.workflow.vmc.VMCWorkflow`, building its
+{class}`~jaqmc.workflow.stage.vmc.VMCWorkStage` inside
+{meth}`~jaqmc.workflow.Workflow.build_runtime`:
 
 ```{literalinclude} ../../src/jaqmc/app/hydrogen_atom.py
 :pyobject: HydrogenAtomTrainWorkflow
 ```
 
-The class extends {class}`~jaqmc.workflow.vmc.VMCWorkflow`. Configuration is
-loaded before the workflow wires its selected components and builds the stage.
-``VMCWorkflow`` handles output directory creation, configuration saving, and
-stage execution. Field defaults define the command defaults, and YAML or
-dotlist values override them. `HydrogenEstimators` groups the workflow's
-estimators in declaration order, and `EstimatorPipeline` runs only the enabled
-ones (see <project:custom-components/estimators.md>).
+When the workflow runs, `VMCWorkflow` loads the configuration and creates the
+output directory before calling `build_runtime()`, where you assign
+`self.train_stage` and `self.data_init`.
 
-``wf.evaluate`` is the connection point between the wavefunction and everything else. The workflow passes it to ``configure_sample_plan`` (along with an explicit sampler mapping such as ``{"electrons": sampler}``), ``configure_optimizer`` uses it for curvature estimation, and ``TotalEnergy`` uses it for parameter updates. ``build()`` produces a fully-wired {class}`~jaqmc.workflow.stage.vmc.VMCWorkStage`.
-
-Here ``wf.evaluate`` works as the log-amplitude function because this wavefunction's ``__call__`` returns $\log|\psi|$ directly. Production wavefunctions expose dedicated methods like ``logpsi`` and ``phase_logpsi`` for different consumers — see <project:wavefunctions.md>.
+Inside `build_runtime()`, `self.wf.evaluate` connects the wavefunction to the
+rest of the stage: `configure_sample_plan` passes it to the sampler,
+`configure_optimizer` shares it with both the optimizer and the loss gradients,
+and `wire(self.estimators.energy.kinetic, ...)` injects it into the kinetic
+energy estimator. Production wavefunctions expose separate `logpsi` and
+`phase_logpsi` methods instead (see <project:wavefunctions.md>).
 
 :::{admonition} Wiring rule
 :class: note
 
-**The builder wires the optimizer and log-psi gradients. The workflow wires everything else.** The hydrogen workflow calls ``wire(self.estimators.energy.kinetic, f_log_psi=self.wf.evaluate)`` before ``configure_estimators(self.estimators)``. <project:custom-components/index.md> covers the mechanism.
+**The stage builder wires the optimizer and loss gradients automatically, while the workflow wires custom runtime dependencies.** Call {func}`~jaqmc.utils.wiring.wire` on any estimator that needs `f_log_psi` or other runtime inputs before passing it to `configure_estimators(...)` (see <project:custom-components/index.md>).
 :::
-
-``data_init`` is set on the workflow rather than on individual stages, since the initial electron configurations are shared across all stages (pretrain, train, evaluation).
 
 ## Step 6: Build an Evaluation Workflow
 
-Evaluation uses {class}`~jaqmc.workflow.evaluation.EvaluationWorkflow` instead of ``VMCWorkflow``. The stage needs no optimizer or loss gradients — it only samples and evaluates:
+An evaluation workflow subclasses `HydrogenAtomWorkflowBase` and
+{class}`~jaqmc.workflow.evaluation.EvaluationWorkflow` to sample and evaluate
+observables without an optimizer:
 
 ```{literalinclude} ../../src/jaqmc/app/hydrogen_atom.py
 :pyobject: HydrogenAtomEvalWorkflow
 ```
 
-The structure mirrors the training workflow but without optimizer and loss
-gradient configuration. The optional density estimator defaults to
-`estimators.density.enabled=false`, and `estimators.density.enabled=true` turns it on.
+`EvaluationWorkflow` exposes the stage's run settings and writers directly as
+`self.run_config` (configured under `run`) and `self.writers`, and expects
+`build_runtime()` to assign `self.evaluation_stage`. Overriding `estimators`
+allows both `energy` and `density` to be toggled via
+{func}`~jaqmc.estimator.WithToggles`, while {func}`~jaqmc.estimator.HideLoss`
+removes training-only `loss_weight` options.
 
-``EvaluationWorkflow`` creates fresh state before deciding how to initialize
-the run. When ``workflow.source_path`` is set, it loads ``params``,
-``batched_data``, and ``sampler_state`` from that training checkpoint. Without
-one, evaluation can proceed only when the initialized parameter PyTree is
-empty; it then uses the fresh parameters, walkers, and sampler state.
-Wavefunctions with parameter leaves therefore require ``workflow.source_path``.
-Point evaluation at a training output directory by setting it in your config:
+To evaluate a trained model, point `workflow.source_path` at the training
+output directory so `EvaluationWorkflow` loads the saved parameters, walkers,
+and sampler state from its checkpoint. Omit this field only for parameter-free
+wavefunctions:
 
 ```yaml
 workflow:
@@ -149,8 +200,9 @@ workflow:
 
 ## Step 7: Add CLI Support
 
-``make_cli`` provides a CLI with YAML configuration files (``--yml``),
-dotlist overrides, and dry-run mode (``--dry-run``):
+Once your workflow classes are ready, wrap them with `make_cli` to expose YAML
+configuration files (`--yml`), dotlist overrides, and dry-run validation
+(`--dry-run`):
 
 ```python
 from jaqmc.app.hydrogen_atom import HydrogenAtomTrainWorkflow
@@ -166,12 +218,21 @@ if __name__ == "__main__":
     main()
 ```
 
-Run with ``python my_workflow.py``, or ``jaqmc hydrogen-atom train`` for the built-in example. See <project:../guide/running-workflows.md> for CLI options and YAML configuration.
+You can run your script directly with `python my_workflow.py`, or try the
+built-in hydrogen example to check configuration resolution, train the model,
+and evaluate a saved checkpoint:
+
+```bash
+jaqmc hydrogen-atom train --dry-run   # print resolved YAML without training
+jaqmc hydrogen-atom train             # energy converges toward -0.5 Ha
+jaqmc hydrogen-atom evaluate workflow.source_path=<save_path> estimators.density.enabled=true
+```
+
+To expose both `train` and `evaluate` subcommands in your own app, combine them
+in a Click group as shown below:
 
 ::::{admonition} Multiple subcommands (train + evaluate)
 :class: dropdown
-
-To support both train and evaluate subcommands, use a Click group:
 
 ```python
 import click
@@ -202,12 +263,22 @@ if __name__ == "__main__":
 ```
 ::::
 
+To register a Click group under the top-level `jaqmc <app>` CLI (for example,
+`jaqmc my-app train` and `jaqmc my-app evaluate`), expose it as a `jaqmc.apps`
+entry point in a contribution package (see
+<project:../contrib/adding-contributions.md>) or add it in
+{ghsrc}`src/jaqmc/app/cli.py`. See <project:../guide/running-workflows.md> for
+more on CLI options and YAML configuration.
+
 ## Programmatic Usage
 
-``from_config`` constructs a {class}`~jaqmc.workflow.base.Workflow` instance,
-and calling the workflow executes it. Passing ``dry_run=True`` to
-``initialize_runtime`` and the workflow call prepares the configuration without
-initializing the distributed runtime or running the stages:
+Workflows can also be driven directly from Python. Call
+{meth}`~jaqmc.workflow.Workflow.from_config` to construct a
+{class}`~jaqmc.workflow.base.Workflow` instance, initialize its runtime with
+{meth}`~jaqmc.workflow.Workflow.initialize_runtime`, and invoke it. Passing
+`dry_run=True` to both `initialize_runtime` and the workflow call resolves the
+configuration without initializing the distributed runtime or running any
+stages:
 
 ```python
 from jaqmc.app.hydrogen_atom import HydrogenAtomTrainWorkflow
@@ -235,13 +306,14 @@ wf(dry_run=True)
 Production workflows (see {ghsrc}`src/jaqmc/app/molecule/` and
 {ghsrc}`src/jaqmc/app/solid/`) follow the same structure as the hydrogen
 workflow, with options declared as dataclass fields and stages constructed in
-``build_runtime()``. Placing runtime-only work such as SCF calculations in
-``build_runtime()`` ensures that dry runs inspect the configuration without
-performing it.
+`build_runtime()`. Placing runtime-only work such as SCF calculations in
+`build_runtime()` lets dry runs inspect the configuration without executing
+that setup.
 
 ## Next Steps
 
-- <project:custom-components/index.md> — make estimators and other components user-tunable via YAML
-- <project:wavefunctions.md> — build neural network ansatzes with Flax/Linen
-- <project:configuration.md> — how config resolution and overrides work under the hood
-- {ghsrc}`src/jaqmc/app/molecule/` — a more complex workflow example
+- <project:custom-components/index.md>: make estimators and other components configurable via YAML
+- <project:wavefunctions.md>: build neural network ansatzes with Flax Linen
+- <project:configuration.md>: learn how configuration resolution and overrides work under the hood
+- <project:../contrib/adding-contributions.md>: package a workflow and register it under `jaqmc <app>`
+- {ghsrc}`src/jaqmc/app/molecule/`: explore a more complex workflow example
