@@ -14,9 +14,11 @@ To switch architectures, set `wf.module` — for example, `wf.module=lapnet` on 
 
 ## FermiNet
 
-**Systems**: molecules, solids
+**Systems**: molecules, solids, electron gas
 
-FermiNet captures electron correlations through two parallel feature streams — one for each electron's interaction with atoms, another for explicit pairwise electron-electron features — that exchange information at each layer. The final features are projected into orbital matrices, multiplied by an envelope that enforces exponential decay away from atoms, and combined via a log-sum-of-determinants.
+FermiNet captures electron correlations through two interacting feature streams (a single-electron stream and an explicit pairwise electron-electron stream) that exchange information at each layer before projecting the single-electron features into orbital matrices combined via a log-sum-of-determinants.
+
+Input features, envelopes, and orbital outputs adapt to the physical system: molecules use real orbitals with decaying atomic envelopes, while periodic systems use smooth periodic features, complex orbitals, and Bloch phase factors (see <project:periodic-boundaries.md> and each system guide under <project:../systems/index.md>).
 
 - **Precision modes (`wf.precision`)**: `standard`, `fp16_jac`, and `fp16_mixed` (supported across molecules, solids, and the electron gas).
 - **Paper**: [Ab initio solution of the many-electron Schrödinger equation with deep neural networks](https://link.aps.org/doi/10.1103/PhysRevResearch.2.033429)
@@ -111,11 +113,7 @@ wf:
 
 ## Full Configuration Reference
 
-For the complete list of configurable fields, see the reference pages:
-
-- [Molecule wavefunction options](#molecule-train-wf) — FermiNet, LapNet, and Psiformer fields under the `wf.*` section
-- [Solid wavefunction options](#solid-train-wf) — FermiNet with PBC extensions under the `wf.*` section
-- [API reference](../api-reference/wavefunctions.md) — Base classes, protocols, and output types
+For the complete list of configurable fields, see the wavefunction sections of each system's configuration reference under <project:../systems/index.md>, or the [API reference](../api-reference/wavefunctions.md) for base classes, protocols, and output types.
 
 If you are implementing a new architecture rather than selecting built-ins, continue with
 <project:../extending/wavefunctions.md>.

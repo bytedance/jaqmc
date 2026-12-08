@@ -151,9 +151,10 @@ slower than a dedicated rule.
 Some operations are handled at interpreter level instead of by an ordinary
 primitive handler because they form execution boundaries.
 
-- `scan` re-enters Forward Laplacian for the scan body and densifies sparse
-  tracked inputs before the loop. Tracing state, interpreter recursion, and
-  dense-fallback logging all matter at this boundary.
+- `scan` and `while` re-enter Forward Laplacian for the loop body (`while` runs
+  its condition on primals) and densify sparse tracked inputs before the loop.
+  Tracing state, interpreter recursion, and dense-fallback logging all matter
+  at these boundaries.
 - `jit` and `pjit` follow the staged-call path: JaQMC first checks for a
   registered handler by string name, then otherwise recurses into the staged
   sub-`jaxpr`. Use
@@ -308,9 +309,9 @@ Dense fallback typically happens for one of three reasons:
 - the operation needs dense materialization before a generic dense rule can
   continue
 
-`scan` is the main special case worth remembering: sparse tracked inputs are
-densified before entering the scan body, so sparse retention is not expected
-across that boundary today. If you are debugging an unexpected dense path, start
+`scan` and `while` are the main special cases worth remembering: sparse tracked
+inputs are densified before entering the loop body, so sparse retention is not
+expected across those boundaries today. If you are debugging an unexpected dense path, start
 by asking which of those three fallback reasons you hit before looking for a
 bug in the math.
 
@@ -321,12 +322,15 @@ Unexpected dense fallback
   dependence pattern is no longer representable as
   {class}`~jaqmc.laplacian.Local1Jacobian` or
   {class}`~jaqmc.laplacian.Local2Jacobian`, or a generic dense wrapper required
-  materialization. Start with the dense wrapper model and the
-  primitive-specific rule.
+  materialization. To see which primitives fall back during tracing, inspect
+  logger `jaqmc.laplacian.primitives.core`, which logs `not_implemented`
+  fallbacks at `WARNING` and `unrepresentable` fallbacks at `DEBUG` (enable
+  `DEBUG` logs via `logging.level=debug` or Python's `logging` module). Start
+  with the dense wrapper model and the primitive-specific rule.
 
 My handler never runs
 : First check whether the equation is intercepted by interpreter-level special
-  cases such as `scan`, `jit` / `pjit`, or `custom_jvp_call` before ordinary
+  cases such as `scan`, `while`, `jit` / `pjit`, or `custom_jvp_call` before ordinary
   primitive dispatch. Start by checking whether the operation is handled at the
   interpreter boundary rather than by the ordinary primitive registry.
 

@@ -7,9 +7,9 @@ JaQMC maps that calculation over the walker batch.
 
 The sections below build in order from a configurable `PerWalkerEstimator` to
 runtime dependencies and then the full-batch `Estimator` when the whole walker
-batch is required. After that, a short reference section pulls the options
-together, and the last section shows how to register the estimator in a real
-workflow and config.
+batch is required. After a short reference section and an end-to-end
+registration walkthrough, the final section shows how to add a custom VMC
+penalty loss term.
 
 ## Make It Configurable
 
@@ -193,9 +193,9 @@ The method receives
 {class}`~jaqmc.data.BatchedData`, so fields listed in
 `batched_data.fields_with_batch` already carry the leading walker axis. On
 multiple devices, that axis holds only the current device's shard of walkers,
-while estimator state is replicated on every device. Any reduction over the
-walker axis is therefore local to one device, and a result that feeds the
-state needs a cross-device collective from `jaqmc.utils.parallel_jax`,
+while plain-array estimator state is replicated on every device. Any reduction
+over the walker axis is therefore local to one device, and a result that feeds
+replicated state needs a cross-device collective from `jaqmc.utils.parallel_jax`,
 such as {func}`~jaqmc.utils.parallel_jax.psum` for totals or
 {func}`~jaqmc.utils.parallel_jax.pmean` for averages, so the state stays
 identical on every device.
@@ -284,9 +284,10 @@ Two conventions matter for the keys you return and for cross-estimator use:
 - **Energy prefix**: Keys starting with `energy:` (for example,
   `energy:kinetic` or `energy:potential`) are auto-summed by
   {class}`~jaqmc.estimator.total_energy.TotalEnergy` into `total_energy`,
-  which becomes the VMC optimization target. Use this prefix only for real
-  energy terms; a non-energy key such as `energy:dipole` will change the
-  optimization target.
+  which forms the base VMC optimization target alongside any active
+  `loss_term` penalties. Use this prefix only for Hamiltonian energy terms, and
+  use `loss_term` (see [Add a Penalty Loss Term](#custom-penalty-loss)) for
+  non-energy penalties.
 - **Pipeline order**: Estimators run in the order their fields are declared in
   the workflow's estimator collection; nested collections are expanded in
   place. Each estimator receives `prev_walker_stats`, the per-walker values
@@ -324,6 +325,15 @@ class MoleculeWorkflowBase:
     estimators: Annotated[
         MoleculeEstimators,
         WithToggles(spin=False, overlap=False, density=False, dipole=False),
+    ] = field(default_factory=MoleculeEstimators)
+
+
+@configurable_dataclass
+class MoleculeEvalWorkflow(MoleculeWorkflowBase, EvaluationWorkflow):
+    estimators: Annotated[
+        MoleculeEstimators,
+        WithToggles(energy=True, spin=False, overlap=False, density=False, dipole=False),
+        HideLoss(),
     ] = field(default_factory=MoleculeEstimators)
 ```
 
@@ -372,13 +382,73 @@ Quick checks:
 
 1. `train_stats.csv` contains `dipole_x`, `dipole_y`, `dipole_z` columns.
 2. `evaluation_stats.npy` contains the same keys.
-3. `evaluation_digest.npz` includes the expected final values when the
-   estimator finalizes stats or state.
+3. `evaluation_digest.npz` contains the step-averaged final values (populated
+   automatically by the default `finalize_stats`, or customized via
+   `finalize_stats` / `finalize_state`).
 
 If those keys are present and change smoothly over iterations, your estimator is
 wired into the run.
 
+(custom-penalty-loss)=
+## Add a Penalty Loss Term
+
+During VMC training, any estimator can add a weighted term to the optimization
+objective via {func}`~jaqmc.estimator.loss_grad.loss_term`. Expose a
+`loss_weight` config field (default `0.0`) and merge `loss_term(...)` into the
+returned `walker_stats`:
+
+```python
+from jax import numpy as jnp
+
+from jaqmc.estimator import PerWalkerEstimator
+from jaqmc.estimator.loss_grad import loss_term
+from jaqmc.utils.config import configurable_dataclass
+
+
+@configurable_dataclass
+class ConfinementPenalty(PerWalkerEstimator):
+    """Penalizes mean squared electron distance from the origin.
+
+    Args:
+        loss_weight: Multiplier applied to the confinement penalty in training.
+    """
+
+    loss_weight: float = 0.0
+
+    def evaluate_single_walker(
+        self, params, data, prev_walker_stats, state, rngs
+    ):
+        del params, prev_walker_stats, rngs
+        r2 = jnp.mean(jnp.sum(data.electrons**2, axis=-1))
+        return {
+            "mean_r2": r2,
+            **loss_term("confinement", r2, weight=self.loss_weight),
+        }, state
+```
+
+Returning `"mean_r2"` logs the unweighted observable as usual, while
+`loss_term(...)` adds the weighted training penalty under `loss:confinement`.
+Naming the field `loss_weight` lets {func}`~jaqmc.estimator.HideLoss` disable
+the penalty automatically in evaluation workflows (by setting it to `None`, so
+`loss_term` returns `{}`), while training workflows run
+{class}`~jaqmc.estimator.loss_grad.LossGrad` after all estimators to combine
+active loss terms into `loss` and parameter gradients.
+
+For penalties beyond a simple weighted expectation value (see
+[Penalty loss terms](#penalty-loss-terms) for the math and
+{func}`~jaqmc.estimator.loss_grad.loss_term` for parameter details), two
+optional arguments are available:
+
+- **`loss_fn`**: Wraps the batch mean in a scalar function such as
+  `jnp.square` (used by {class}`~jaqmc.estimator.spin.SpinSquared`). Because it
+  averages across walkers, call `loss_term` in `evaluate_batch_walkers` rather
+  than `evaluate_single_walker`.
+- **`direct_grad`**: Adds an explicit per-walker parameter gradient when the
+  operator depends on $\theta$, or when differentiating $\mathcal{O}_L$
+  directly (as in {class}`~jaqmc.estimator.spin.SpinSquared`).
+
 ## See Also
 
-- <project:/guide/estimators/index.md> — the full evaluation lifecycle
-- <project:/api-reference/estimators.md> — base class and built-in estimator API
+- <project:/guide/estimators/index.md>: the full evaluation lifecycle
+- <project:/guide/estimators/loss-grad.md>: VMC gradient formulas, penalty terms, and outlier clipping
+- <project:/api-reference/estimators.md>: base class and built-in estimator API

@@ -92,6 +92,9 @@ def _attach_config_schema(cls: type[Any]) -> type[Any]:
         ):
             raise TypeError(f"{cls.__name__}: 'module' is a reserved config key.")
 
+    orig_init = cls.__init__
+
+    @wraps(orig_init)
     def __init__(self: Any, *args: Any, **kwargs: Any) -> None:
         __tracebackhide__ = True
         cls.__jaqmc_adapter__.validator.validate_python(

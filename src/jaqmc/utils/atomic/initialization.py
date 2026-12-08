@@ -124,7 +124,7 @@ def initialize_electrons_gaussian(
     """Initializes electron positions with Gaussian distribution around atoms.
 
     Electrons are assigned to atoms based on the local spin configuration
-    provided in `spins_per_atom`. The initial positions are centered on the
+    provided in ``spins_per_atom``. The initial positions are centered on the
     atoms with added Gaussian noise.
 
     Args:

@@ -37,11 +37,11 @@ uv sync --group analysis
 If you're using JaQMC in your own environment:
 
 ```bash
-pip install pandas matplotlib pyblock
+pip install matplotlib pyblock
 ```
 ````
 
-We'll use the built-in hydrogen atom example, which has a single variational parameter and an exact ground-state energy of $-0.5$ Ha. We deliberately undertrain the wavefunction so that the energy variance is large enough to clearly demonstrate the reblocking analysis.
+We'll use the built-in hydrogen atom example, which has a single variational parameter and an exact ground-state energy of $-0.5$ Ha. We deliberately undertrain the wavefunction so that the energy variance is large enough to clearly demonstrate the reblocking analysis. If you already have `evaluation_digest.npz` and `evaluation_stats.npy` from a completed evaluation run, jump straight to [Section 4](#4-loading-the-digest) and [Section 5](#5-estimating-statistical-error) using `numpy` and `pyblock` directly.
 
 +++
 
@@ -110,9 +110,17 @@ train_workflow()
 Evaluation uses a separate workflow, `HydrogenAtomEvalWorkflow`, that loads
 trained parameters from a checkpoint and runs MCMC sampling without updating
 the wavefunction. The key config difference is `workflow.source_path`, which
-points to the training run directory (or a specific checkpoint file). Production
-apps such as `jaqmc molecule evaluate` expose this workflow on the CLI, while
-the hydrogen-atom tutorial runs evaluation through the Python API below.
+points to the training run directory (or a specific checkpoint file). If you
+prefer the CLI, the equivalent command would look like:
+
+```bash
+jaqmc hydrogen-atom evaluate --yml tutorial-eval.yml
+```
+
+Here, `tutorial-eval.yml` stands for a YAML config with the same settings as
+the typed workflow configuration shown below (see
+[Sharing YAML between `train` and `evaluate`](#sharing-train-eval-yaml) when
+passing shared system and wavefunction settings to `evaluate`).
 
 ```{tip}
 Evaluation stage keys (`run.*`, `sampler.*`, `writers.*`) live at the config root, not under a `train.*` prefix.
@@ -166,7 +174,7 @@ show_tree(WORKING_DIR / "eval")
 ```
 
 **Key files:**
-- **`evaluation_digest.npz`** — Final observables averaged over all evaluation steps. This is the main result.
+- **`evaluation_digest.npz`** — Final observables averaged over all evaluation steps, written once when evaluation completes (see <project:running-workflows.md> for periodic preview logging via `run.digest_step_interval`).
 - **`evaluation_stats.npy`** — Per-step statistics written by the mandatory NPY writer. Used for digest computation and for the block analysis shown below.
 - **`evaluation_ckpt_*.npz`** — Checkpoint for resuming an interrupted evaluation.
 - **`evaluation_config.yaml`** — The resolved configuration.
@@ -194,9 +202,11 @@ print(f"\n  (Exact H atom: -0.5 Ha)")
 
 ### Understanding the Digest Fields
 
-The `_var` fields record the **average per-step variance of the local energy across walkers** — not the variance of the step-averaged energy. Concretely, each evaluation step computes `Var(E_local)` over walkers, and the digest averages those per-step variances over all steps. This quantity measures wavefunction quality: an exact eigenstate would have zero variance regardless of how many steps you run.
+The `_var` fields record the **average per-step variance of the local energy across walkers**, not the variance of the step-averaged energy. Concretely, each evaluation step computes `Var(E_local)` over walkers, and the digest averages those per-step variances over all steps. This quantity measures wavefunction quality: an exact eigenstate would have zero variance regardless of how many steps you run.
 
-Because this is a per-step variance (not a variance of the final mean), you cannot directly use it as an error bar on the reported energy. For that, you need block analysis on the per-step mean energies — see the next section.
+For complex-wavefunction runs, `total_energy` is complex-valued, so read `total_energy_real` and `total_energy_real_var` instead for both the digest and the blocking analysis below.
+
+Because this is a per-step variance (not a variance of the final mean), you cannot directly use it as an error bar on the reported energy. For that, you need block analysis on the per-step mean energies, as shown in the next section.
 
 ## 5. Estimating Statistical Error
 
@@ -233,25 +243,25 @@ plt.tight_layout()
 plt.show()
 ```
 
-Now apply pyblock's reblocking analysis. `reblock` returns a list of `BlockTuple` results at increasing block sizes; `find_optimal_block` identifies where the standard error has converged:
+Now apply pyblock's reblocking analysis. `reblock` returns a list of `BlockTuple` results at increasing block sizes, and `find_optimal_block` identifies where the standard error has converged:
 
 ```{code-cell} ipython3
 reblock_data = pyblock.blocking.reblock(total_energy)
 opt = pyblock.blocking.find_optimal_block(len(total_energy), reblock_data)
+# find_optimal_block returns [nan] when no block level has converged
+opt_level = int(opt[0]) if np.isfinite(opt[0]) else None
 
-if opt:
-    optimal = reblock_data[opt[0]]
-    print(f"Optimal block level: {opt[0]}")
-    print(f"  Block size:     2^{opt[0]} = {2**opt[0]} steps")
+if opt_level is not None:
+    optimal = reblock_data[opt_level]
+    print(f"Optimal block level: {opt_level}")
+    print(f"  Block size:     2^{opt_level} = {2**opt_level} steps")
     print(f"  Mean energy:    {optimal.mean:.6f} Ha")
     print(f"  Std error:      {optimal.std_err:.6f} Ha")
     print(f"  Std error err:  {optimal.std_err_err:.6f} Ha")
     print(f"\n  Energy: {optimal.mean:.6f} ± {optimal.std_err:.6f} Ha")
 else:
-    print("Could not find optimal block (too few data points).")
-    print("Using the largest available block level instead.")
-    largest = reblock_data[-1]
-    print(f"\n  Energy: {largest.mean:.6f} ± {largest.std_err:.6f} Ha")
+    print("No converged optimal block found. Run more evaluation steps for a reliable uncertainty.")
+    print(f"  Sample mean: {np.mean(total_energy):.6f} Ha")
 ```
 
 We can also visualize how the standard error estimate grows with block size and plateaus once the autocorrelation is accounted for:
@@ -263,8 +273,8 @@ std_err_errs = np.array([r.std_err_err for r in reblock_data])
 
 fig, ax = plt.subplots(figsize=(8, 4))
 ax.errorbar(block_levels, std_errs, yerr=std_err_errs, marker="o", markersize=4, capsize=3)
-if opt:
-    ax.axvline(x=opt[0], color="r", linestyle="--", alpha=0.7, label=f"Optimal (level {opt[0]})")
+if opt_level is not None:
+    ax.axvline(x=opt_level, color="r", linestyle="--", alpha=0.7, label=f"Optimal (level {opt_level})")
     ax.legend()
 ax.set_xlabel("Reblocking level ($\\mathrm{block\\ size} = 2^{level}$)")
 ax.set_ylabel("Standard error (Ha)")

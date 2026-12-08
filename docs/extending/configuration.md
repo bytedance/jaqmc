@@ -8,9 +8,9 @@ files, command-line overrides, and dry runs, see
 
 ## Parsing and Executing a Workflow
 
-Concrete workflows provide {meth}`~jaqmc.workflow.base.Workflow.from_config`,
+Concrete workflows provide {meth}`~jaqmc.workflow.Workflow.from_config`,
 which merges one mapping or an ordered sequence of YAML mappings with optional
-`key=value` dotlist overrides, and {meth}`~jaqmc.workflow.base.Workflow.to_yaml`,
+`key=value` dotlist overrides, and {meth}`~jaqmc.workflow.Workflow.to_yaml`,
 which serializes the resolved configuration:
 
 ```python
@@ -35,7 +35,7 @@ workflow.initialize_runtime()
 workflow()
 ```
 
-{meth}`~jaqmc.workflow.base.Workflow.initialize_runtime` applies logging, JAX
+{meth}`~jaqmc.workflow.Workflow.initialize_runtime` applies logging, JAX
 global flags, and distributed runtime initialization. Calling the workflow then
 writes the resolved configuration snapshot, builds runtime stages, and runs
 them. Passing `dry_run=True` to both calls applies logging and JAX flags,
@@ -107,11 +107,10 @@ class SolidConfig:
 ```
 
 ```yaml
-system:
-  lattice:
-    a: [2.0, 0.0, 0.0]
-    b: [0.0, 2.0, 0.0]
-    c: [0.0, 0.0, 2.0]
+lattice:
+  a: [2.0, 0.0, 0.0]
+  b: [0.0, 2.0, 0.0]
+  c: [0.0, 0.0, 2.0]
 ```
 
 Consecutive layers that validate against the active union variant merge field by
@@ -197,3 +196,9 @@ In configuration layers, each named entry merges and switches modules like an
 individual `ModuleConfig` field. Setting an entry to `null` disables it. Adding
 an entry or re-enabling a disabled one in a later layer requires a `module` key
 (see <project:#replacing-module-components>).
+
+## See Also
+
+- <project:custom-components/index.md> for `runtime_dep()` and `wire()`
+- <project:writing-workflows.md> for assembling configurable workflows
+- <project:/api-reference/configuration.md> for the configuration and wiring API

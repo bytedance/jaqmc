@@ -51,7 +51,7 @@ Estimators also compute individual energy components (kinetic, electron-electron
 
 ### Optimizer
 
-The optimizer updates the wavefunction parameters to minimize the energy. JaQMC supports any optimizer from [Optax](inv:optax:*:doc#index) (Adam, LAMB, etc.) and [KFAC](https://arxiv.org/abs/1503.05671) (a second-order optimizer that uses curvature information from the wavefunction). You can also plug in your own. KFAC typically converges faster for VMC but is more expensive per step.
+The optimizer updates the wavefunction parameters to minimize the energy. JaQMC supports first-order optimizers from [Optax](inv:optax:*:doc#index) (Adam, LAMB, etc.) as well as second-order natural-gradient optimizers such as [KFAC](https://arxiv.org/abs/1503.05671) and Stochastic Reconfiguration. You can also plug in your own. Natural-gradient methods typically converge faster for VMC than first-order optimizers, at a higher per-step cost. See <project:../guide/optimizers/index.md> for details.
 
 ## What to Watch During Training
 
@@ -62,3 +62,7 @@ When a run is working well:
 - **Energy variance** decreases as the wavefunction improves. High variance means the wavefunction is a poor fit in some regions of configuration space.
 
 If you see energy increasing, pmove collapsing, or NaN values, see <project:../guide/troubleshooting.md>.
+
+## Next Steps
+
+Each physical system defines its own defaults for wavefunctions, estimators, and workflows. Head to <project:../systems/index.md> to pick the guide for the system you want to simulate, or see <project:../guide/running-workflows.md> for shared training and evaluation workflows.

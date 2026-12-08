@@ -13,11 +13,12 @@ uv sync --package jaqmc-contrib-lit
 source .venv/bin/activate
 ~~~
 
-After installation, jaqmc --help includes:
+After installation, `jaqmc --help` lists the `lit` command group, and
+`jaqmc lit --help` includes:
 
 ~~~text
-lit run       Compute a molecular electric-dipole LIT spectrum.
-lit invert    Fit a saved raw LIT archive on the CPU.
+run       Compute a molecular electric-dipole LIT spectrum.
+invert    Fit saved raw LIT archives on the CPU.
 ~~~
 
 Without `jaqmc-contrib-lit`, these commands are absent and the rest of JaQMC

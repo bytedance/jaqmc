@@ -10,6 +10,8 @@
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 
 import datetime
+import importlib
+import inspect
 import os
 import sys
 import warnings
@@ -17,13 +19,17 @@ from importlib.metadata import version as get_version
 from pathlib import Path
 
 from docutils import nodes
+from docutils.utils import get_source_line
 from sphinx.application import Sphinx
 from sphinx.deprecation import RemovedInSphinx10Warning
+from sphinx.util import logging as sphinx_logging
 from sphinx.util.docutils import SphinxDirective, SphinxRole
 
 sys.path.insert(0, os.path.abspath("."))
 from config_reference import setup as config_reference_setup
 from jaqmc_sphinx_utils import TypehintsFormatter
+
+logger = sphinx_logging.getLogger(__name__)
 
 warnings.filterwarnings("ignore", category=RemovedInSphinx10Warning)
 
@@ -118,13 +124,13 @@ latex_logo = "_static/jaqmc-light-large.pdf"
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
     "numpy": ("https://numpy.org/doc/stable/", None),
-    "h5py": ("https://docs.h5py.org/en/stable/", None),
     "upath": ("https://universal-pathlib.readthedocs.io/en/latest/", None),
     "pyscf": ("https://pyscf.org/", None),
     "optax": ("https://optax.readthedocs.io/en/latest/", None),
     "jax": ("https://docs.jax.dev/en/latest/", None),
     "flax": ("https://flax-linen.readthedocs.io/en/latest/", None),
 }
+intersphinx_timeout = 10
 
 myst_enable_extensions = ["colon_fence", "dollarmath", "fieldlist"]
 myst_heading_anchors = 4
@@ -137,24 +143,114 @@ nitpick_ignore = [
 ]
 
 
+def _resolve_source_file(module_name: str, fullname: str) -> Path | None:
+    try:
+        obj = importlib.import_module(module_name)
+    except Exception:
+        return None
+    chain = [obj]
+    for part in fullname.split("."):
+        if not part:
+            continue
+        obj = getattr(obj, part, None)
+        if obj is None:
+            break
+        chain.append(obj)
+    for candidate in reversed(chain):
+        try:
+            target = inspect.unwrap(candidate) if callable(candidate) else candidate
+            source_file = inspect.getsourcefile(target)
+        except (TypeError, ValueError):
+            source_file = None
+        if source_file is not None:
+            path = Path(source_file).resolve()
+            if path.is_file():
+                return path
+    return None
+
+
+def _resolve_app_target(target: str) -> tuple[str, str] | None:
+    """Resolve a ``jaqmc.app.*`` target if the module or attribute exists.
+
+    Returns:
+        ``(module, fullname)`` when the module or attribute exists, else ``None``.
+    """
+    try:
+        importlib.import_module(target)
+        return target, ""
+    except Exception:
+        pass
+    parts = target.split(".")
+    for idx in range(len(parts) - 1, 0, -1):
+        module_name = ".".join(parts[:idx])
+        try:
+            obj: object | None = importlib.import_module(module_name)
+        except Exception:
+            continue
+        for attr in parts[idx:]:
+            obj = getattr(obj, attr, None)
+            if obj is None:
+                break
+        if obj is not None:
+            return module_name, ".".join(parts[idx:])
+    return None
+
+
 def linkcode_resolve(domain: str, info):
-    if domain != "py":
+    if domain != "py" or not info["module"]:
         return None
-    if not info["module"]:
+    module_name = info["module"]
+    source_path = _resolve_source_file(module_name, info.get("fullname", ""))
+    if source_path is not None and source_path.is_relative_to(REPO_ROOT):
+        rel = source_path.relative_to(REPO_ROOT).as_posix()
+        return f"https://github.com/bytedance/jaqmc/blob/main/{rel}"
+
+    filename = module_name.replace(".", "/")
+    pkg_init = REPO_ROOT / "src" / filename / "__init__.py"
+    fallback = pkg_init if pkg_init.is_file() else REPO_ROOT / "src" / f"{filename}.py"
+    if not fallback.is_file():
+        logger.warning(
+            "linkcode target not found in repository for %s.%s",
+            module_name,
+            info.get("fullname", ""),
+        )
         return None
-    filename = info["module"].replace(".", "/")
-    return f"https://github.com/bytedance/jaqmc/blob/main/src/{filename}.py"
+    rel = fallback.relative_to(REPO_ROOT).as_posix()
+    return f"https://github.com/bytedance/jaqmc/blob/main/{rel}"
 
 
 def _link_missing_app_ref(app: Sphinx, env, node, contnode):
     target = node.get("reftarget", "")
     if node.get("refdomain") != "py" or not target.startswith("jaqmc.app."):
         return None
-    module_name, _, attr = target.rpartition(".")
-    url = linkcode_resolve("py", {"module": module_name, "fullname": attr})
+    resolved = _resolve_app_target(target)
+    if resolved is None:
+        return None
+    module_name, fullname = resolved
+    url = linkcode_resolve("py", {"module": module_name, "fullname": fullname})
     return (
         nodes.reference("", "", contnode, internal=False, refuri=url) if url else None
     )
+
+
+def _warn_missing_authored_py_ref(app: Sphinx, env, node, contnode):
+    """Warn on unresolved Python xrefs written in docs or docstrings.
+
+    Skips synthetic nodes without a source location (such as type annotations
+    injected by ``sphinx-autodoc-typehints``) so internal signature types and
+    upstream private typing unions do not require global ``nitpicky``.
+    """
+    if node.get("refdomain") != "py":
+        return None
+    source, _ = get_source_line(node)
+    if not source:
+        return None
+    reftype = f"py:{node.get('reftype', '')}"
+    target = node.get("reftarget", "")
+    if (reftype, target) in app.config.nitpick_ignore:
+        return None
+    node["refwarn"] = True
+    return None
 
 
 typehints_defaults = "comma"
@@ -202,6 +298,13 @@ class GitHubSourceRole(SphinxRole):
     base_url = "https://github.com/bytedance/jaqmc/blob/main/"
 
     def run(self):
+        rel_path = self.text.split("#", 1)[0]
+        if not (REPO_ROOT / rel_path).exists():
+            msg = self.inliner.reporter.warning(
+                f"ghsrc target not found in repository: {self.text}",
+                line=self.lineno,
+            )
+            return [nodes.literal("", self.text)], [msg]
         url = self.base_url + self.text
         code_node = nodes.literal("", self.text)
         ref_node = nodes.reference("", "", code_node, refuri=url)
@@ -249,4 +352,5 @@ def setup(app: Sphinx):
 
     app.connect("builder-inited", configure_for_builder)
     app.connect("missing-reference", _link_missing_app_ref)
+    app.connect("missing-reference", _warn_missing_authored_py_ref, priority=900)
     app.connect("html-page-context", _remap_contrib_source_buttons, priority=502)

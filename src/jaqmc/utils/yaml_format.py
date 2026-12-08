@@ -28,7 +28,9 @@ ConfigLoader.add_implicit_resolver(
 
 
 def load_yaml(stream: str | IO[str]) -> Any:
-    """Load YAML with :class:`ConfigLoader`.
+    """Load YAML with JaQMC's safe config loader.
+
+    Scientific notation literals are parsed as floats.
 
     Returns:
         The loaded Python value.
@@ -69,7 +71,7 @@ def dump_yaml(data: Any, *, sort_keys: bool = False) -> str:
     r"""Dump data to YAML string with compact numeric lists.
 
     This function produces YAML output where lists containing only numbers
-    are rendered in flow style (e.g., `[1, 2, 3]`) for better readability.
+    are rendered in flow style (e.g., ``[1, 2, 3]``) for better readability.
 
     Args:
         data: The data to dump. Can be a dict, list, or any YAML-serializable

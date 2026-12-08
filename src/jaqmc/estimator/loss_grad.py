@@ -5,16 +5,32 @@ r"""Shared VMC loss and covariance-gradient helpers.
 
 Provides :func:`loss_term` and :class:`LossGrad` used by estimators and
 :class:`~jaqmc.workflow.stage.vmc.VMCWorkStage` to compute VMC parameter
-gradients:
+gradients. For a Hermitian operator :math:`\hat{\mathcal{O}}` with local value
+:math:`\mathcal{O}_L = \hat{\mathcal{O}}\psi_\theta / \psi_\theta`,
 
 .. math::
 
-    \nabla_\theta \langle \mathcal{O}_L \rangle
+    \nabla_\theta \langle \hat{\mathcal{O}} \rangle
       = 2 \operatorname{Re} \left\langle
           (\nabla_\theta \log\psi_\theta)^*
           (\mathcal{O}_L - \langle \mathcal{O}_L \rangle)
       \right\rangle
-      + \langle \nabla_\theta \mathcal{O}_L \rangle
+      + \langle \nabla_\theta \hat{\mathcal{O}} \rangle,
+
+where :math:`\langle \nabla_\theta \hat{\mathcal{O}} \rangle = 0` for
+:math:`\theta`-independent operators. For a real-valued local objective
+:math:`\mathcal{O}_L(x; \theta) \in \mathbb{R}` averaged over
+:math:`|\psi_\theta|^2`, passing per-walker :math:`\nabla_\theta \mathcal{O}_L`
+as ``direct_grad`` evaluates
+
+.. math::
+
+    \nabla_\theta \langle \mathcal{O}_L \rangle
+      = 2 \left\langle
+          (\operatorname{Re} \nabla_\theta \log\psi_\theta)
+          (\mathcal{O}_L - \langle \mathcal{O}_L \rangle)
+      \right\rangle
+      + \langle \nabla_\theta \mathcal{O}_L \rangle.
 
 Note:
     :class:`LossGrad` sums all per-walker :math:`\partial \mathcal{L} /
@@ -61,11 +77,16 @@ def loss_term(
         local_val: Per-walker local observable values.
         weight: Multiplier applied to this term's loss and parameter gradient.
             ``0.0`` or ``None`` disables gradient computation for this term.
-        direct_grad: Optional per-walker parameter gradient
-            :math:`\nabla_\theta \mathcal{O}_L` for observables that depend
-            directly on wavefunction parameters.
+        direct_grad: Optional per-walker parameter gradient (scaled
+            automatically by ``weight`` and ``loss_fn``'s derivative) added
+            directly to the covariance term: :math:`\nabla_\theta
+            \hat{\mathcal{O}}` for a :math:`\theta`-dependent Hermitian
+            operator, or :math:`\nabla_\theta \mathcal{O}_L` for a real-valued
+            local objective :math:`\mathcal{O}_L(x; \theta) \in \mathbb{R}`.
         loss_fn: Optional scalar function :math:`f(\langle \operatorname{Re}
-            \mathcal{O}_L \rangle)` wrapping the expectation value.
+            \mathcal{O}_L \rangle)` wrapping the batch expectation value.
+            Because it averages across walkers, pass ``loss_fn`` from
+            ``evaluate_batch_walkers`` rather than ``evaluate_single_walker``.
 
     Returns:
         Dictionary with ``aux:loss:{tag}``, ``aux:dloss_dlogpsi:{tag}``, and

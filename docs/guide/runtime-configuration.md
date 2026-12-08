@@ -1,8 +1,8 @@
 # Runtime Configuration
 
 Runtime configuration keys live at the root of the config file. JaQMC applies
-them before the workflow starts, so they are shared by molecule, solid, and
-Hall commands instead of belonging to one system reference page.
+them before the workflow starts, so they are shared across all system commands
+instead of belonging to one system reference page.
 
 These keys configure logging, JAX global flags, and optional JAX distributed
 initialization at startup. For workflow, system, optimizer, sampler, and writer
@@ -39,3 +39,8 @@ setup notes, see <project:multi-device.md>.
 .. config-defaults:: jaqmc.utils.runtime.DistributedConfig
    :prefix: distributed
 ```
+
+## Next Steps
+
+- See <project:configuration.md> for YAML layering, CLI overrides, and `--dry-run`.
+- See <project:running-workflows.md> for stage lifecycle, checkpoints, and output files.

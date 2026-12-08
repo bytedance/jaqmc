@@ -4,7 +4,7 @@ JaQMC provides natural gradient optimizers (KFAC, SR) alongside standard optimiz
 
 ## Configuration
 
-For optimizer config keys, see the configuration reference: [Molecule](#train-optim), [Solid](#solid-train-optim), or [Hall](#hall-train-optim).
+For optimizer config keys, see the configuration reference under your system's page in <project:../systems/index.md>.
 
 ## Protocol
 
@@ -23,16 +23,19 @@ For optimizer config keys, see the configuration reference: [Molecule](#train-op
 
 ```{eval-rst}
 .. autoclass:: jaqmc.optimizer.sr.SROptimizer
-.. autoclass:: jaqmc.optimizer.kfac.kfac.KFACOptimizer
+.. autoclass:: jaqmc.optimizer.kfac.KFACOptimizer
 ```
 
 ## Optimizers provided by <inv:optax:*:doc#index>
 
+`jaqmc.optimizer.optax` dynamically wraps any compatible optimizer factory from
+[Optax](inv:optax:*:doc#api/optimizers) via module-level `__getattr__`, turning
+it into a JaQMC-configurable optimizer dataclass. `adam` and `lamb` are shown
+below as examples rather than an exhaustive list.
+
 ```{note}
 When using Optax, always use the ``optax:<name>`` wrapper (e.g. ``optax:adam``) to ensure compatibility with JaQMC's configuration system.
 ```
-
-You can find the full list of optimizers in [Optax documentation](inv:optax:*:doc#api/optimizers).
 
 ```{eval-rst}
 .. autoclass:: jaqmc.optimizer.optax.adam

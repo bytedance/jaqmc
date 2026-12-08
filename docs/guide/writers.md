@@ -18,10 +18,11 @@ under `train.writers.*`.
 
 ```bash
 train.writers.npy=null                                # disable NPY for train
-train.writers.csv.module=jaqmc.writer.csv             # enable CSV for train
+train.writers.csv=null                                # disable CSV for train
 train.writers.wandb.module=jaqmc.writer.wandb         # enable W&B for train
 pretrain.writers.console.interval=10                  # configure pretrain's console writer
-writers.console.module=jaqmc.writer.console           # enable console during evaluate
+writers.console.module=jaqmc.writer.console \
+  writers.console.fields=total_energy                 # enable console during evaluate
 writers.csv.module=jaqmc.writer.csv                   # enable CSV during evaluate
 ```
 
@@ -29,12 +30,12 @@ writers.csv.module=jaqmc.writer.csv                   # enable CSV during evalua
 
 The console writer prints a configurable set of fields every `interval` steps
 (default: every step). The field spec format is `[alias=]key[:format]`,
-separated by commas. The examples below use the training prefix; for
-`jaqmc <app> evaluate`, use `writers.console.*` instead of
-`train.writers.console.*`.
+separated by commas. For `jaqmc <app> evaluate`, use the root prefix
+`writers.console.*` and set `fields` explicitly because the default `loss` field
+is only computed during training:
 
 ```bash
-# Customize precision for energy and variance
+# Customize precision for energy and variance during training
 train.writers.console.fields="pmove:.2f,energy=total_energy:.6f,variance=total_energy_var:.6f"
 
 # Use an alias for a long stat key
@@ -42,6 +43,10 @@ train.writers.console.fields="E=total_energy:.6f,Lz=angular_momentum_z:+.4f"
 
 # Print every 10 steps instead of every step
 train.writers.console.interval=10
+
+# Enable console output during evaluation (use total_energy_real for complex wavefunctions)
+writers.console.module=jaqmc.writer.console \
+  writers.console.fields="energy=total_energy:.6f,var=total_energy_var:.6f"
 ```
 
 Use `--dry-run` to see the default fields for your workflow.
@@ -98,6 +103,6 @@ see <project:training-stats.md>.
 
 ## See Also
 
-- **Configuration:** [Molecule](#train-writers), [Solid](#solid-train-writers), [Hall](#hall-train-writers)
+- **Configuration:** Writer configuration references under <project:/systems/index.md>
 - **Extending:** <project:/extending/custom-components/writers.md>
 - **API reference:** <project:/api-reference/writers.md>

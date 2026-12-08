@@ -1,6 +1,7 @@
 # Copyright (c) 2025-2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
+import inspect
 import sys
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, Protocol, runtime_checkable
@@ -114,6 +115,14 @@ def test_parse_config_skips_post_init_while_materializing_defaults():
     assert validated_counts == [3]
     with pytest.raises(ValidationError, match="count must be positive"):
         parse_config(ValidatedSchema, {})
+
+
+def test_configurable_dataclass_preserves_init_signature():
+    sig = inspect.signature(Nested)
+    assert list(sig.parameters) == ["count", "enabled"]
+    assert all(
+        p.kind is inspect.Parameter.KEYWORD_ONLY for p in sig.parameters.values()
+    )
 
 
 def test_configurable_dataclass_guards_inherited_post_init():

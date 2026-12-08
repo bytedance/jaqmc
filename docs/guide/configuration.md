@@ -10,7 +10,7 @@ The `--dry-run` flag validates the configuration and prints the resolved YAML wi
 jaqmc molecule train --dry-run
 ```
 
-Each subcommand (`train` or `evaluate`) defines its own configuration tree, and available keys depend on which component implementations are selected. Running `--dry-run` on a command shows every active section, key, and default value:
+Each subcommand (`train` or `evaluate`) defines its own configuration tree, and available keys depend on which component implementations are selected. Running `--dry-run` prints every active section, key, and default value. Here is a shortened excerpt:
 
 ```yaml
 workflow:
@@ -69,12 +69,64 @@ jaqmc molecule train --yml base.yml --yml experiments/li_atom.yml train.run.iter
 
 Multiple files are merged from left to right. When the same key appears in more than one file, the rightmost file wins.
 
+(sharing-train-eval-yaml)=
+### Sharing YAML between `train` and `evaluate`
+
+Keep shared `system` and `wf` settings in one YAML file and place
+stage-specific settings in separate `train.yml` and `eval.yml` files:
+
+```yaml
+# system.yml (shared by train and evaluate)
+system:
+  atoms:
+    - {symbol: O, coords: [0.0, 0.0, 0.0]}
+    - {symbol: H, coords: [0.0, 1.43, 1.11]}
+    - {symbol: H, coords: [0.0, -1.43, 1.11]}
+wf:
+  module: ferminet
+  hidden_dims_single: [256, 256, 256, 256]
+  hidden_dims_double: [32, 32, 32, 32]
+```
+
+```yaml
+# train.yml
+workflow:
+  save_path: ./runs/water-train
+  batch_size: 2048
+train:
+  run:
+    iterations: 50000
+```
+
+```yaml
+# eval.yml
+workflow:
+  save_path: ./runs/water-eval
+  source_path: ./runs/water-train
+run:
+  iterations: 2000
+estimators:
+  density:
+    enabled: true
+```
+
+Compose the shared file with the matching stage file for each command:
+
+```bash
+jaqmc molecule train --yml system.yml --yml train.yml
+jaqmc molecule evaluate --yml system.yml --yml eval.yml
+```
+
+This split is needed because strict schema validation rejects training-only
+sections (such as `train` and `pretrain`) in `evaluate`, where stage keys
+(`run`, `writers`) live at the config root.
+
 (swappable-modules)=
 ## Swappable Modules
 
 Many JaQMC components, including wavefunctions (`wf`), optimizers (`train.optim`), samplers (`sampler`), learning-rate schedules (`train.optim.learning_rate`), and writers (`train.writers.*`), can be swapped by setting a `module` key.
 
-Setting fields on a component without changing `module` updates the currently selected implementation. Setting `module` selects a different implementation, which can be configured in the same YAML mapping or on the command line:
+Setting fields on a component without changing `module` updates the currently selected implementation. Setting `module` selects a different implementation, replacing the previous module's defaults so only fields accepted by the newly selected module can be overridden:
 
 ```yaml
 train:
@@ -173,13 +225,7 @@ A plain value or `null` replaces the component entry entirely, discarding the wo
 
 Root-level runtime keys (`logging.*`, `jax.*`, and `distributed.*`) are shared across all commands. <project:runtime-configuration.md> lists their defaults and behavior.
 
-System-specific configuration keys and defaults are documented on each system page:
-
-- <project:../systems/molecule/index.md>
-- <project:../systems/solid/index.md>
-- <project:../systems/electron_gas/index.md>
-- <project:../systems/moire/index.md>
-- <project:../systems/hall/index.md>
+System-specific configuration keys and defaults are documented on each system page under <project:../systems/index.md>.
 
 Component guides cover the available options for each subsystem:
 

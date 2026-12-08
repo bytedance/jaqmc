@@ -26,8 +26,7 @@ for you.
   independent, swappable components. Want to try a different architecture or loss
   function? Swap one piece without rewriting the rest.
 - **General-purpose.** Built to model interacting electrons in any setting —
-  atoms, molecules, crystals, and beyond. Ships today with molecular,
-  solid-state, and fractional quantum Hall (FQHE) support, with an architecture
+  atoms, molecules, crystals, and model Hamiltonians, with an architecture
   that extends naturally to other quantum systems.
 - **Ready to use, ready to modify.** Ships with FermiNet, LapNet, and Psiformer
   architectures, KFAC, SR, and Optax-based optimizers (for example Adam), and
@@ -78,8 +77,10 @@ pip install -e ".[cuda12]" -r requirements.txt --extra-index-url https://pypi.or
 # Option 2: Use a local CUDA installation (requires CUDA 12 to already be installed)
 uv sync --frozen --python 3.12 --extra cuda12-local
 # Or with pip:
-pip install -e ".[cuda12_local]" -r requirements.txt --extra-index-url https://pypi.org/simple
+pip install -e ".[cuda12-local]" -r requirements.txt --extra-index-url https://pypi.org/simple
 ```
+
+For CUDA 13 environments, replace `cuda12` / `cuda12-local` with `cuda13` / `cuda13-local`.
 
 For troubleshooting GPU setup, see the [JAX installation guide](https://docs.jax.dev/en/latest/installation.html).
 
@@ -102,7 +103,7 @@ See the [documentation](https://jaqmc.readthedocs.io/latest/getting-started/quic
 
 ## Where to Go Next
 
-- **Train a real system**: See [Molecules](https://jaqmc.readthedocs.io/latest/systems/molecule/index.html), [Solids](https://jaqmc.readthedocs.io/latest/systems/solid/index.html), or [Quantum Hall](https://jaqmc.readthedocs.io/latest/systems/hall/index.html).
+- **Train a real system**: Start with [Molecules](https://jaqmc.readthedocs.io/latest/systems/molecule/index.html) or [Solids](https://jaqmc.readthedocs.io/latest/systems/solid/index.html), or browse all supported [Systems](https://jaqmc.readthedocs.io/latest/systems/index.html).
 - **Understand the framework**: Read [Core Concepts](https://jaqmc.readthedocs.io/latest/getting-started/concepts.html).
 - **Extend JaQMC**: Start from [Extending JaQMC](https://jaqmc.readthedocs.io/latest/extending/index.html).
 - **Contribute code**: See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Contributing Guide](https://jaqmc.readthedocs.io/latest/extending/contributing.html).
@@ -115,12 +116,12 @@ uv tool install prek
 prek install
 
 # Run tests
-pytest
+uv run pytest
 
 # Linting and formatting
-ruff check .
-mypy .
-ruff format .
+uv run ruff check .
+uv run mypy .
+uv run ruff format .
 ```
 
 ## Citation

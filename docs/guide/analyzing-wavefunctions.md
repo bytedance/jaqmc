@@ -35,11 +35,14 @@ uv sync --group analysis
 If you're using JaQMC in your own environment:
 
 ```bash
-pip install pandas matplotlib
+pip install matplotlib
 ```
 ````
 
-We'll use a simple hydrogen atom as our example system.
+We'll use a simple hydrogen atom as our example system so the notebook runs end
+to end. If you already have a completed training directory on disk, see
+[Section 2](#2-loading-checkpoints) for restoring from `train_config.yaml` and
+jump straight to [Section 3](#3-evaluating-the-wavefunction).
 
 +++
 
@@ -68,6 +71,7 @@ from jaqmc.app.molecule import MoleculeTrainWorkflow
 from jaqmc.app.molecule.hamiltonian import PotentialEnergy
 from jaqmc.estimator import EstimatorPipeline
 from jaqmc.estimator.kinetic import EuclideanKinetic
+from jaqmc.estimator.total_energy import TotalEnergy
 from jaqmc.utils import parallel_jax
 ```
 
@@ -138,9 +142,41 @@ print(f"  - batched_data: {batched_data.batch_size} walkers")
 print(f"  - electron positions shape: {batched_data.data.electrons.shape}")
 ```
 
+### Restoring an existing run from disk
+
+To analyze a completed run instead of training in Section 1, reconstruct the
+matching workflow from its saved `train_config.yaml` and call
+`restore_checkpoint()` without executing `workflow()`:
+
+```python
+from pathlib import Path
+
+from jaqmc.app.molecule import MoleculeTrainWorkflow
+from jaqmc.utils.yaml_format import load_yaml
+
+run_dir = Path("runs/my-run")
+with (run_dir / "train_config.yaml").open() as f:
+    config = load_yaml(f)
+
+workflow = MoleculeTrainWorkflow.from_config(config)
+workflow.initialize_runtime()
+
+state = workflow.restore_checkpoint(run_dir)
+wf = workflow.train_stage.wavefunction
+params = state.params
+batched_data = state.batched_data
+```
+
+If the run's `reference.npz` is no longer at its original path, pass
+`dotlist=["pretrain.run.iterations=0"]` to `from_config()` to skip loading it.
+For other systems, replace `MoleculeTrainWorkflow` with that system's training
+workflow class. `SolidTrainWorkflow` still needs `reference.npz` to load its
+occupied k-points, so pass `dotlist=["reference=/path/to/reference.npz"]` if
+the file was moved.
+
 ## 3. Evaluating the Wavefunction
 
-With the loaded parameters and walker configurations, we can evaluate the wavefunction. The `apply` method returns a dictionary containing:
+With the loaded parameters and walker configurations, we can evaluate the wavefunction. The `evaluate` method returns a dictionary containing:
 - `logpsi`: The log of the wavefunction amplitude
 - `sign_logpsi`: The sign of the wavefunction (±1)
 - `abs_logdets`, `sign_logdets`: Determinant information for multi-electron systems
@@ -151,7 +187,7 @@ We use `jax.vmap` to evaluate over all walkers, wrapped in `jit_sharded` so it w
 P = jax.sharding.PartitionSpec
 
 evaluate_wf = parallel_jax.jit_sharded(
-    lambda p, bd: jax.vmap(wf.apply, in_axes=(None, bd.vmap_axis))(p, bd.data),
+    lambda p, bd: jax.vmap(wf.evaluate, in_axes=(None, bd.vmap_axis))(p, bd.data),
     in_specs=(P(), batched_data.partition_spec),
     out_specs=parallel_jax.DATA_PARTITION,
 )
@@ -165,12 +201,12 @@ print(f"  std:  {jnp.std(wf_output['logpsi']):.4f}")
 ```
 
 ```{code-cell} ipython3
-# Extract a single walker by indexing dim 0 of each batched field
+# Extract a single walker
 single_data = dataclasses.replace(
     batched_data.data,
     **{k: batched_data.data[k][0] for k in batched_data.fields_with_batch},
 )
-single_output = wf.apply(params, single_data)
+single_output = wf.evaluate(params, single_data)
 
 print("Single walker evaluation:")
 print(f"  log(ψ) = {single_output['logpsi']:.6f}")
@@ -182,7 +218,7 @@ print(f"  electron position: {single_data.electrons}")
 
 JaQMC provides built-in estimators for computing physical observables. Each estimator implements `evaluate_single_walker` for a single walker, and `evaluate_batch_walkers` automatically vmaps it over the batch of walkers.
 
-We'll use the built-in {class}`~jaqmc.estimator.kinetic.EuclideanKinetic` estimator and the molecular {class}`~jaqmc.app.molecule.hamiltonian.PotentialEnergy` estimator. {class}`~jaqmc.estimator.base.EstimatorPipeline` takes a mapping of names to estimator instances. `EuclideanKinetic` is constructed with the wavefunction's `f_log_psi`, while `PotentialEnergy` has no runtime dependencies:
+To assemble a custom or post-hoc set of observables, wrap a mapping of estimator instances in {class}`~jaqmc.estimator.base.EstimatorPipeline`. Here we build one for our molecular example using {class}`~jaqmc.estimator.kinetic.EuclideanKinetic`, the molecular {class}`~jaqmc.app.molecule.hamiltonian.PotentialEnergy`, and {class}`~jaqmc.estimator.total_energy.TotalEnergy` (which sums all `energy:*` components per walker into `total_energy` and `total_energy_var`):
 
 ```{code-cell} ipython3
 kinetic_est = EuclideanKinetic(f_log_psi=wf.logpsi, data_field="electrons")
@@ -191,10 +227,15 @@ potential_est = PotentialEnergy()
 estimators = {
     "kinetic": kinetic_est,
     "potential": potential_est,
+    "total": TotalEnergy(),
 }
 
 pipeline = EstimatorPipeline(estimators)
 estimator_state = pipeline.init(batched_data, jax.random.key(0))
+```
+
+```{tip}
+To reuse the observables a workflow already configured (for any system or custom Hamiltonian), pass `workflow.estimators` to `EstimatorPipeline` instead of building the dictionary by hand: `pipeline = EstimatorPipeline(workflow.estimators)`.
 ```
 
 ### Using `shard_map` for device-parallel evaluation
@@ -210,11 +251,11 @@ This approach works on both **single-device** (CPU, single GPU) and **multi-devi
 | Argument | Spec | Rationale |
 |---|---|---|
 | `params` | `P()` (replicated) | All devices need the full set of wavefunction parameters. |
-| `batched_data` | `batched_data.partition_spec` | Walkers are sharded across devices along the batch dimension (`P("qmc_batch_axis")` for batched fields like `electrons`; `P()` for shared fields like `atoms`). |
-| `estimator_state` | `P()` | Both estimators here have `None` state (no array leaves), so any spec works — `P()` as a prefix broadcasts to zero leaves. |
+| `batched_data` | `batched_data.partition_spec` | Walkers are sharded across devices along the batch dimension (`P("qmc_batch_axis")` for batched fields like `electrons`, `P()` for shared fields like `atoms`). |
+| `estimator_state` | `P()` | All three estimators here have `None` state (no array leaves), so any spec works, and `P()` as a prefix broadcasts to zero leaves. |
 | `rngs` | `P()` (replicated) | Each device receives the same random key. Deterministic splitting inside the pipeline gives each walker a unique sub-key. |
-| *output* `step_stats` | `P()` | Scalars after per-walker mean + cross-device `pmean` — identical on every device. |
-| *output* `estimator_state` | `P()` | Still `None` leaves — no arrays to partition. |
+| *output* `step_stats` | `P()` | Scalars after per-walker mean and cross-device `pmean`, identical on every device. |
+| *output* `estimator_state` | `P()` | Still `None` leaves with no arrays to partition. |
 
 ```{code-cell} ipython3
 P = jax.sharding.PartitionSpec
@@ -244,17 +285,15 @@ final_stats = pipeline.finalize_stats(batched_mean_stats, estimator_state)
 print(f"Computed observables (from {batched_data.batch_size} walkers):")
 print(f"  Kinetic energy:   {final_stats['energy:kinetic']:.6f} Ha")
 print(f"  Potential energy: {final_stats['energy:potential']:.6f} Ha")
-total_energy = final_stats['energy:kinetic'] + final_stats['energy:potential']
-print(f"  Total energy:     {total_energy:.6f} Ha")
+print(f"  Total energy:     {final_stats['total_energy']:.6f} Ha")
 print(f"\n  (Exact H atom: -0.5 Ha)")
 ```
 
-The energy variance is a measure of wavefunction quality - lower variance indicates a better ansatz:
+The **total** local-energy variance $\mathrm{Var}(E_L) = \mathrm{Var}(T_L + V)$ (`total_energy_var`) measures wavefunction quality: by the zero-variance principle, it vanishes for an exact eigenstate. Individual component variances (`energy:kinetic_var` and `energy:potential_var`) do **not** measure wavefunction quality, because kinetic and potential fluctuations cancel in the sum and remain nonzero even for the exact eigenstate:
 
 ```{code-cell} ipython3
-print("Energy variance (from estimator pipeline):")
-print(f"  Kinetic var:   {final_stats['energy:kinetic_var']:.6f}")
-print(f"  Potential var: {final_stats['energy:potential_var']:.6f}")
+print("Total local-energy variance (wavefunction quality):")
+print(f"  total_energy_var: {final_stats['total_energy_var']:.6f} Ha²")
 ```
 
 ### Visualizing Local Energy
@@ -394,11 +433,11 @@ plt.show()
 In this tutorial, we learned how to:
 
 1. **Load checkpoints** using `workflow.restore_checkpoint()` to restore trained parameters and walker states
-2. **Evaluate wavefunctions** using `wf.apply()` to get log-amplitudes and signs
+2. **Evaluate wavefunctions** using `wf.evaluate()` to get log-amplitudes and signs
 3. **Compute physical observables** like kinetic and potential energy using the {class}`~jaqmc.estimator.base.EstimatorPipeline`
 4. **Compute custom observables** from the walker ensemble (e.g., radial distribution)
 5. **Evaluate on custom configurations** to visualize the wavefunction shape
 
 This enables post-processing analysis of trained wavefunctions, computing additional observables not tracked during training, and visualizing the learned wavefunction.
 
-For basic training statistics and plotting, see <project:training-stats.md>.
+For basic training statistics and plotting, see <project:training-stats.md>. For running frozen-parameter evaluation with MCMC sampling and reblocking error bars, see <project:analyzing-evaluations.md>.

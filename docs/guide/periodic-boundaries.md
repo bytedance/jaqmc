@@ -49,14 +49,16 @@ JaQMC therefore replaces Euclidean distances with smooth periodic features.
 
 ### Distance functions (`wf.distance_type`)
 
-JaQMC first projects a relative displacement $\mathbf{r}$ onto reciprocal vectors
-$\mathbf{b}_i$,
+JaQMC projects each relative displacement $\mathbf{r}$ onto reciprocal basis
+vectors $\mathbf{b}_i$ paired with dual direct-space vectors $\mathbf{a}_i$:
+
 $$
 \omega_i = \mathbf{b}_i \cdot \mathbf{r},
 $$
-It then applies one of two periodic distance constructions. Each one defines a
-scalar periodic distance together with the periodic displacement features used to
-represent pair geometry:
+
+and combines $\omega_i$ with $\mathbf{a}_i$ using one of two smooth periodic
+distance representations. Each defines a scalar periodic distance together with
+the periodic displacement features used to represent pair geometry:
 
 - **`tri`** (default) uses trigonometric features directly. Its scalar periodic
   distance is
@@ -73,7 +75,8 @@ represent pair geometry:
   $$
   The associated periodic displacement feature concatenates
   $\sum_i \sin(\omega_i)\,\mathbf{a}_i$ and
-  $\sum_i \cos(\omega_i)\,\mathbf{a}_i$, producing a 6D vector feature per pair.
+  $\sum_i \cos(\omega_i)\,\mathbf{a}_i$, producing a $2d$-dimensional vector
+  feature per pair (6D in 3D systems, 4D in 2D systems).
   This gives the network a richer periodic representation at the cost of a larger
   feature dimension. The sine and cosine functions are periodic by construction, so
   `tri` does not need an explicit wrap of $\omega_i$.
@@ -93,8 +96,9 @@ represent pair geometry:
   }.
   $$
   The associated periodic displacement feature is
-  $\sum_i g(\omega_i)\,\mathbf{a}_i$, so the vector part stays 3D and remains
-  close in shape to the open-boundary representation.
+  $\sum_i g(\omega_i)\,\mathbf{a}_i$, so the vector part keeps the spatial
+  dimension $d$ (3D in 3D systems, 2D in 2D systems) and remains close in shape
+  to the open-boundary representation.
 
 Both choices are smooth at the boundary and differentiable everywhere JaQMC needs
 them for gradient-based optimization.
@@ -115,8 +119,10 @@ Available options are:
 | `bcc` | 6 | Body-centered cubic lattices; adds face-diagonal combinations |
 | `hexagonal` | 4 | Hexagonal lattices; adds the $[-1,-1,0]$ combination |
 
-Choose the option that matches your lattice symmetry. If your lattice does not fit
-one of these presets, `minimal` is the safe default.
+Choose the option that matches your lattice symmetry. These expansion presets
+apply to 3D lattices. 2D periodic systems always use the 2-vector primitive
+basis, so leave `wf.sym_type=minimal`. If a 3D lattice does not fit one of
+these presets, `minimal` is the safe default.
 
 (twisted-boundary-conditions)=
 ## Twisted Boundary Conditions
@@ -138,9 +144,10 @@ $$
 instead of the ordinary periodic grid $k_n = 2\pi n / L$. A nonzero twist shifts
 the entire momentum mesh.
 
-JaQMC exposes this shift through `system.twist`, a three-component vector in
-fractional coordinates of the **supercell reciprocal basis**. The default
-`[0, 0, 0]` gives ordinary periodic boundary conditions.
+JaQMC exposes this shift through `system.twist` in fractional coordinates of the
+**supercell reciprocal basis**, a $d$-component vector defaulting to zeros
+(3 components in 3D systems, 2 components in 2D systems). A zero twist gives
+ordinary periodic boundary conditions.
 
 In QMC, a common practice is **twist averaging**: run the calculation at many twist
 values and average the observables,
@@ -158,9 +165,10 @@ results afterward.
 (bloch-phases-in-the-wavefunction)=
 ## Bloch Phases in the Wavefunction
 
-Some periodic wavefunctions, including JaQMC's current
-<project:../systems/solid/index.md> workflow, use Bloch phases so that the
-wavefunction transforms by a phase under lattice translations instead of
+Some periodic wavefunctions, including JaQMC's
+<project:../systems/solid/index.md> and
+<project:../systems/electron_gas/index.md> workflows, use Bloch phases so that
+the wavefunction transforms by a phase under lattice translations instead of
 remaining strictly unchanged.
 
 In JaQMC's current implementation, the twist enters the wavefunction through the orbital
@@ -169,12 +177,12 @@ k-points. Compared with an open-boundary wavefunction, it differs in three ways:
 1. **Complex orbitals.** Each orbital has independent real and imaginary parts,
    allowing the model to represent complex-valued Bloch states.
 
-2. **A folded k-point mesh.** The current implementation uses the primitive-cell
-   k-points that fold to $\Gamma$ in the simulation supercell. That folded mesh
-   has size $|\det(S)|$, which JaQMC exposes as `system.scale` (see
-   [Supercell Expansion](../systems/solid/index.md#supercell-expansion)). The final
-   orbital list also accounts for spin channels and any additional occupied bands
-   at a given k-point.
+2. **A k-point mesh.** Each orbital is assigned a wavevector $\mathbf{k}_j$
+   consistent with the simulation supercell. For example, in `solid`, the mesh
+   contains the $|\det(S)|$ primitive-cell k-points folded to $\Gamma$ by
+   `system.supercell_matrix` (see
+   [Supercell Expansion](../systems/solid/index.md#supercell-expansion)), with
+   additional bands and spin channels accounted for in the final orbital list.
 
 3. **Bloch phase multiplication.** Each orbital is multiplied by a plane-wave phase
    factor
@@ -188,3 +196,8 @@ k-points. Compared with an open-boundary wavefunction, it differs in three ways:
 Because the orbital matrix is complex, sampled energy estimates can carry a small
 imaginary component. Its expectation value vanishes, so the physically meaningful
 energy is the real part.
+
+## Next Steps
+
+- See <project:../systems/solid/index.md>, <project:../systems/electron_gas/index.md>, and <project:../systems/moire/index.md> for system-specific periodic workflows.
+- See <project:estimators/ewald.md> for how periodic Coulomb interactions are evaluated with Ewald summation.

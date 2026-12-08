@@ -31,13 +31,13 @@ the solid overview (<project:../systems/solid/index.md>).
 .. autoclass:: jaqmc.utils.atomic.elements.Element
    :members:
 
-.. autoclass:: jaqmc.utils.atomic.atom.Atom
+.. autoclass:: jaqmc.utils.atomic.Atom
    :members:
 
-.. autoclass:: jaqmc.utils.atomic.atomic_system.AtomicSystemConfig
+.. autoclass:: jaqmc.utils.atomic.AtomicSystemConfig
    :members:
 
-.. autoclass:: jaqmc.utils.atomic.atomic_system.AtomInitialization
+.. autoclass:: jaqmc.utils.atomic.AtomInitialization
    :members:
 ```
 
@@ -100,13 +100,30 @@ The unified `pp` vocabulary and public helper functions are re-exported from
 ## Electron initialization
 
 ```{eval-rst}
-.. autofunction:: jaqmc.utils.atomic.initialization.distribute_spins
-.. autofunction:: jaqmc.utils.atomic.initialization.initialize_electrons_gaussian
+.. autofunction:: jaqmc.utils.atomic.distribute_spins
+.. autofunction:: jaqmc.utils.atomic.initialize_electrons_gaussian
 ```
 
 ## Pretraining
 
 ```{eval-rst}
+.. autoclass:: jaqmc.utils.atomic.pretrain.OrbitalReference
+   :members:
+
+.. autoclass:: jaqmc.utils.atomic.PretrainLossEstimator
+
 .. autofunction:: jaqmc.utils.atomic.pretrain.make_pretrain_log_amplitude
-.. autofunction:: jaqmc.utils.atomic.pretrain.make_pretrain_loss
+.. autofunction:: jaqmc.utils.atomic.make_pretrain_loss
+```
+
+## PySCF helpers
+
+```{eval-rst}
+.. autoclass:: jaqmc.utils.atomic.pyscf.PySCFPseudopotentials
+   :members:
+
+.. autofunction:: jaqmc.utils.atomic.pyscf.automatic_double_zeta_basis
+.. autofunction:: jaqmc.utils.atomic.pyscf.resolve_pyscf_basis
+.. autofunction:: jaqmc.utils.atomic.pyscf.translate_pp_to_pyscf
+.. autofunction:: jaqmc.utils.atomic.pyscf.occupied_orbital_masks
 ```

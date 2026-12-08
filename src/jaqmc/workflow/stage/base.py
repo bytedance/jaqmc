@@ -42,7 +42,7 @@ class RunContext:
 class StageState(ABC):
     @abstractmethod
     def partition(self) -> Self:
-        """Return a matching pytree of :class:`~jax.sharding.PartitionSpec`."""
+        """Return a matching pytree of :obj:`~jax.sharding.PartitionSpec`."""
 
     @abstractmethod
     def process_allgather(self) -> Self:

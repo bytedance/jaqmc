@@ -216,7 +216,7 @@ def tree_to_npz(tree: Any) -> dict[str, ArrayLike]:
         tree: PyTree to be saved.
 
     Returns:
-        dict of file name and arrays to be used by `np.savez`.
+        dict of file name and arrays to be used by ``np.savez``.
     """
     result: dict[str, ArrayLike] = {}
     for key_path, val in jax.tree_util.tree_leaves_with_path(tree):

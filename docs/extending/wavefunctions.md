@@ -129,9 +129,11 @@ See the <project:../api-reference/wavefunctions.md> for the full list of availab
 The most common extension point is the backbone — the layers that transform input features into single-electron representations. Here's how to write a custom backbone while reusing the standard input, orbital projection, envelope, and log-determinant layers:
 
 ```python
+from flax import linen as nn
+
 from jaqmc.app.molecule.data import MoleculeData
+from jaqmc.app.molecule.wavefunction.base import MoleculeWavefunctionModule
 from jaqmc.utils.wiring import runtime_dep
-from jaqmc.wavefunction import Wavefunction
 from jaqmc.wavefunction.input.atomic import MoleculeFeatures
 from jaqmc.wavefunction.output.envelope import Envelope, EnvelopeType
 from jaqmc.wavefunction.output.logdet import LogDet, RealLogDetOutput
@@ -151,24 +153,34 @@ class MyBackbone(nn.Module):
         return h_one  # per-electron representations for orbital projection
 
 
-class MyWavefunction(Wavefunction[MoleculeData, RealLogDetOutput]):
+class MyWavefunction(MoleculeWavefunctionModule):
     nspins: tuple[int, int] = runtime_dep()  # set by workflow; see below
     ndets: int = 8
     hidden_dim: int = 128
+    full_det: bool = True
 
     def setup(self):
         self.features = MoleculeFeatures()
         self.backbone = MyBackbone(self.nspins, self.hidden_dim)
-        self.orbitals = OrbitalProjection(nspins=self.nspins, ndets=self.ndets)
-        self.envelope = Envelope(envelope_type=EnvelopeType.abs_isotropic,
-                                 ndets=self.ndets, nspins=self.nspins)
+        self.orbital_projection = OrbitalProjection(
+            nspins=self.nspins, ndets=self.ndets
+        )
+        self.envelope = Envelope(
+            envelope_type=EnvelopeType.abs_isotropic,
+            ndets=self.ndets,
+            nspins=self.nspins,
+        )
         self.logdet = LogDet()
 
-    def __call__(self, data: MoleculeData):
+    def get_orbitals(self, data: MoleculeData):
         emb = self.features(data.electrons, data.atoms)
         h_one = self.backbone(emb["ae_features"], emb["ee_features"])
-        orbs = self.orbitals(h_one) * self.envelope(emb["ae_vec"], emb["r_ae"])
-        return self.logdet(orbs)
+        return self.orbital_projection(h_one) * self.envelope(
+            emb["ae_vec"], emb["r_ae"]
+        )
+
+    def __call__(self, data: MoleculeData) -> RealLogDetOutput:
+        return self.logdet(self.get_orbitals(data))
 ```
 
 `runtime_dep()` marks fields whose values come from the workflow rather than from user config. Here `nspins` is determined by the molecular system, so the workflow sets it at startup. See [Making it YAML-configurable](#making-it-yaml-configurable) for more.
@@ -182,7 +194,7 @@ For the hydrogen atom, `evaluate` is all you need — it returns a scalar and ev
 | `logpsi(params, data, *, precision=None)` | $\log\lvert\psi\rvert$ (scalar) | VMC loss and sampling |
 | `phase_logpsi(params, data, *, precision=None)` | $(\operatorname{sgn}\psi,\;\log\lvert\psi\rvert)$ | Pseudopotential estimator (needs sign for wavefunction ratios) |
 
-When `__call__` returns {class}`~jaqmc.wavefunction.output.logdet.RealLogDetOutput`, both are one-liner extractions from `evaluate`:
+When `__call__` returns {class}`~jaqmc.wavefunction.output.logdet.RealLogDetOutput`, both are one-liner extractions from `evaluate` (already provided by {class}`~jaqmc.app.molecule.wavefunction.base.MoleculeWavefunctionModule` along with `orbitals`):
 
 ```python
 def logpsi(self, params, data, *, precision=None):
@@ -197,8 +209,8 @@ def phase_logpsi(self, params, data, *, precision=None):
 :class: note
 
 The molecule app defines a protocol ({class}`~jaqmc.app.molecule.wavefunction.base.MoleculeWavefunction`) and the solid app defines a base class ({class}`~jaqmc.app.solid.wavefunction.SolidWavefunction`) that formalize which extraction
-methods they expect. The workflow validates the contract at startup — if you forget a
-method, you'll get a clear error. Both also include an `orbitals`
+methods they expect. The workflow validates the contract at startup: if you forget a
+method, you get a clear error. Both also include an `orbitals`
 method for pretraining against Hartree-Fock references, and
 {class}`~jaqmc.app.molecule.wavefunction.base.MoleculeWavefunctionModule` provides the standard `evaluate`, `logpsi`, `phase_logpsi`, and `orbitals` adapters for molecular ansatzes that implement `__call__` and `get_orbitals`. See
 {ghsrc}`src/jaqmc/app/molecule/wavefunction/ferminet.py` for the implementation
@@ -219,12 +231,12 @@ def evaluate(self, params, data, *, precision=None):
 
 See {ghsrc}`src/jaqmc/app/molecule/wavefunction/ferminet.py` for a complete example. Custom estimators, samplers, or optimizers that accept a `wavefunction_precision` setting bind it on the wavefunction callable via {func}`functools.partial` or [`forward_laplacian(..., precision=...)`](#forward-laplacian-fixed-options).
 
-### Making It YAML-Configurable
+## Making It YAML-Configurable
 
 To let users select your wavefunction from the CLI, the class must be importable via the [module path syntax](#swappable-modules). Fields fall into two categories:
 
-- **{func}`~jaqmc.utils.wiring.runtime_dep`** — set by the workflow from the system config (e.g., `nspins` from the molecular geometry). Not user-configurable.
-- **Regular fields with defaults** (e.g., `ndets: int = 8`) — configurable via YAML or CLI overrides.
+- **{func}`~jaqmc.utils.wiring.runtime_dep`**: set by the workflow from the system config (for example, `nspins` from the molecular geometry). Not user-configurable.
+- **Regular fields with defaults** (for example, `ndets: int = 8`): configurable via YAML or CLI overrides.
 
 Unlike estimators, optimizers, and samplers, wavefunction classes do **not** need
 {deco}`~jaqmc.utils.config.configurable_dataclass`, because the

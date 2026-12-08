@@ -1,10 +1,16 @@
 # Angular momentum
 
-JaQMC provides angular-momentum estimators for spherical geometry.
-[`SphericalAngularMomentum`](../../api-reference/estimators.md) reports local
-$L_z$, $L_z^2$, and $L^2$.
-[`SphericalAngularMomentumProjection`](../../api-reference/estimators.md)
-reconstructs the sector weights and energies from rotational overlaps.
+For electrons moving on a sphere in a radial monopole magnetic field (such as
+the Haldane sphere used in fractional quantum Hall simulations), total angular
+momentum $L$ and its projection $L_z$ are conserved quantum numbers. JaQMC
+provides two angular-momentum estimators for spherical geometry:
+
+- {class}`~jaqmc.estimator.angular_momentum.SphericalAngularMomentum` measures
+  local $L_z$, $L_z^2$, and $L^2$ (and can penalize unwanted sectors during
+  training).
+- {class}`~jaqmc.estimator.angular_momentum.SphericalAngularMomentumProjection`
+  decomposes a trained wavefunction into definite-$L$ sectors during evaluation
+  by measuring rotational overlaps.
 
 ## Local $L_z$ and $L^2$
 
@@ -98,8 +104,7 @@ sum to one within sampling error. $E_L$ is a ratio, so its uncertainty grows whe
 
 ## See also
 
-- Configuration: Hall [training](#hall-train-estimators),
-  [evaluation](#hall-estimators), and
-  [sector projection](#hall-angular-projection)
+- Configuration: Hall [training](#hall-train-estimators) and
+  [evaluation](#hall-estimators) estimators
 - API: {class}`~jaqmc.estimator.angular_momentum.SphericalAngularMomentum`,
   {class}`~jaqmc.estimator.angular_momentum.SphericalAngularMomentumProjection`

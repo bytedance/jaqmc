@@ -11,21 +11,19 @@ Resolution follows the same rules as for
 [molecule runs](../molecule/reference.md#reference-resolution). Both `train`
 and `evaluate` accept a prepared file through the `reference` config key.
 Without one, `train` checks `workflow.restore_path` and then
-`workflow.save_path`. Evaluation checks `workflow.restore_path`,
-`workflow.source_path`, and `workflow.save_path`, in that order. If none
-contains `reference.npz`, the command generates a default PySCF reference in
-`workflow.save_path`. Solid runs differ in three other ways:
+`workflow.save_path`, while `evaluate` (which also reads the occupied k-points
+for the ansatz) checks `workflow.restore_path`, `workflow.source_path`, and
+`workflow.save_path` in that order. If none contains `reference.npz`, the
+command generates a default PySCF reference in `workflow.save_path`. Solid runs
+differ from molecule runs in two additional ways:
 
-- Evaluation loads the reference as well — the ansatz reads the occupied
-  k-points from it — and additionally searches the `workflow.source_path` run
-  directory.
 - The automatic job is KUHF, with automatic basis `cc-pVDZ` for all-electron
-  elements and `ccecpccpvdz` for `ccecp` and PH elements; other ECP families
-  need a prepared reference. Automatic generation also requires each atom to
-  use the effective charge derived from `system.pp`; custom per-atom charges
-  need a prepared reference.
+  elements and `ccecpccpvdz` for `ccecp` and PH elements. Other ECP families
+  have no automatic basis and need a prepared reference. Automatic generation
+  also requires each atom to use the effective charge derived from `system.pp`;
+  custom per-atom charges need a converted reference.
 - An explicit path is loaded in place and not copied into
-  `workflow.save_path`; evaluation therefore requires the same explicit path.
+  `workflow.save_path`, so evaluation requires the same explicit path.
 
 A loaded reference must match the configured primitive-cell atomic
 coordinates, primitive lattice, and the alpha and beta electron counts in the
@@ -214,8 +212,11 @@ light elements such as H or He; for heavier all-electron systems the PySCF
 reference path is the practical option.
 
 `solver.pseudo_file` requires an entry for every element. JaQMC does not infer
-UPF filenames from `system.pp`; each entry names a local file under
-`solver.pseudo_dir`.
+UPF filenames from `system.pp` or download UPF files. Each entry names a local
+file under `solver.pseudo_dir`, which must exist locally during
+`jaqmc solid reference prepare` so JaQMC can validate the UPF headers. If you
+prepare `qe.in` locally and run `pw.x` on a remote host with a different path,
+update `pseudo_dir` inside `qe.in` before running QE.
 
 ### Example: LiH QE reference
 
@@ -243,8 +244,7 @@ system:
   s_z: 0
 ```
 
-The corresponding `qe_solver.yml` contains the QE settings. `pseudo_dir` is a
-directory on the machine that runs QE. JaQMC does not download UPF files.
+The corresponding `qe_solver.yml` contains the QE settings:
 
 ```yaml
 solver:

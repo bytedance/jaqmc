@@ -30,6 +30,7 @@ class CliDryRunCase:
 
 CASES = [
     CliDryRunCase("hydrogen_atom_train", "hydrogen-atom", "train"),
+    CliDryRunCase("hydrogen_atom_evaluate", "hydrogen-atom", "evaluate"),
     CliDryRunCase(
         "molecule_atom_dotlist",
         "molecule",

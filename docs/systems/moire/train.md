@@ -1,4 +1,4 @@
-# Training
+# Moire Training
 
 Configuration reference for `jaqmc moire train`.
 This page shows the train workflow defaults. `--dry-run` prints the
@@ -25,7 +25,7 @@ These keys control workflow-level settings shared across all stages.
 
 Defines the moire supercell geometry and the continuum-model physical
 parameters. User-facing values are in explicit physical units (lengths in nm,
-energies in meV, phases in degrees); the config derives the dimensionless
+energies in meV, phases in degrees), and the config derives the dimensionless
 supercell geometry and energy prefactors used by the sampler and estimators.
 
 The default configuration is a fractional two-thirds-filling system. Select a
@@ -44,18 +44,10 @@ background and the meaning of each parameter.
 
 Configures the layer-pseudospin neural-network ansatz. The phase mode
 (`singlephase` for integer CI, `multiphase` for fractional FCI) is inferred
-automatically from the filling and is not set directly. The main user-facing
-knob is `wf.k_com`, the FCI center-of-mass momentum in simulation-cell
-reciprocal fractional coordinates:
-
-- Integer-filling CI: leave `wf.k_com` unset/`null` (setting `wf.k_com` in `singlephase` mode raises an error).
-- Fractional-filling FCI: `wf.k_com` defaults to `[0.0, 0.0]` (the $\Gamma$
-  sector) when unset, so translation projection is on by default. Select a
-  different sector from YAML (a `k_com: [1.0, 1.0]` entry under the top-level
-  `wf:` mapping) or a CLI override (`wf.k_com=[1.0,1.0]`).
-
-See <project:index.md> for background on continuous spin, phase modes, and
-translation projection.
+automatically from the filling. Use `wf.k_com` to choose the center-of-mass
+momentum sector for fractional-filling FCI runs (leave it `null` for
+integer-filling CI). See <project:index.md> for background on continuous spin,
+phase modes, and translation projection.
 
 ```{eval-rst}
 .. config-defaults::
@@ -99,7 +91,8 @@ wavefunction parameters.
 ### Optimizer (`train.optim.*`)
 
 - Default optimizer module: `kfac`. Effective defaults for KFAC are listed
-  below.
+  below. For switching to another optimizer module, see
+  [Swappable Modules](#swappable-modules).
 
 #### KFAC options
 
@@ -111,10 +104,6 @@ wavefunction parameters.
 ```
 
 #### SR options
-
-Selecting another optimizer replaces the KFAC configuration with that module's
-own dataclass defaults. Only fields accepted by the selected module may be
-overridden (for example, Optax optimizers do not accept `train.optim.damping`).
 
 ```{eval-rst}
 .. config-defaults:: jaqmc.optimizer.sr.SROptimizer
@@ -128,6 +117,14 @@ overridden (for example, Optax optimizers do not accept `train.optim.damping`).
 .. config-defaults:: jaqmc.optimizer.optax.adam
    :prefix: train.optim
    :scope: Adam
+```
+
+#### LAMB options
+
+```{eval-rst}
+.. config-defaults:: jaqmc.optimizer.optax.lamb
+   :prefix: train.optim
+   :scope: LAMB
 ```
 
 (moire-train-writers)=

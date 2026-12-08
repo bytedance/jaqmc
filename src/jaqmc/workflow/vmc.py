@@ -54,7 +54,15 @@ def stage_writers(console_fields: str | None = None) -> WriterMap:
 
 @configurable_dataclass
 class VMCTrainConfig:
-    """Configuration for a VMC training stage."""
+    """Configuration for a VMC training stage.
+
+    Args:
+        run: Stage execution settings (iterations, burn-in, checkpointing).
+        optim: Optimizer used for parameter updates.
+        grads: Loss gradient estimator and clipping settings.
+        writers: Output writers keyed by name (e.g., ``console``, ``npy``,
+            ``csv``).
+    """
 
     run: VMCWorkStageConfig = field(default_factory=VMCWorkStageConfig)
     optim: Annotated[OptimizerLike, ModuleConfig(package="jaqmc.optimizer")] = field(
@@ -66,7 +74,14 @@ class VMCTrainConfig:
 
 @configurable_dataclass
 class VMCPretrainConfig:
-    """Configuration for a VMC pretraining stage."""
+    """Configuration for a VMC pretraining stage.
+
+    Args:
+        run: Stage execution settings (iterations, burn-in, checkpointing).
+        optim: Optimizer used during orbital-matching pretraining.
+        writers: Output writers keyed by name (e.g., ``console``, ``npy``,
+            ``csv``).
+    """
 
     run: VMCWorkStageConfig = field(default_factory=VMCWorkStageConfig)
     optim: Annotated[OptimizerLike, ModuleConfig(package="jaqmc.optimizer")] = field(

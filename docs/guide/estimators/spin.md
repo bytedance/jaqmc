@@ -62,11 +62,29 @@ Averaging over $n_\text{min}$ steps recovers $\langle S^2 \rangle$.
 
 ## Spin penalty during training
 
-During VMC training, {class}`~jaqmc.estimator.spin.SpinSquared` can penalize spin contamination by adding $w \langle P_L \rangle^2$ (where $P_L = S^2_\text{local} - |S_z|(|S_z|+1)$ is the non-constant $S_- S_+$ contribution) through `loss_weight` ({func}`~jaqmc.estimator.loss_grad.loss_term`), with parameter gradient $2 w \langle P_L \rangle \nabla_\theta \langle P_L \rangle$. Because $P_L$ depends on wavefunction swap ratios, $\nabla_\theta \langle P_L \rangle$ includes both the standard VMC covariance term and the direct derivative $\langle \nabla_\theta P_L \rangle$. Enabling the estimator (`estimators.spin.enabled=true`) and setting a nonzero `loss_weight` (default `0.0`, for example `estimators.spin.loss_weight=1.0`) activates the spin penalty.
+During VMC training, {class}`~jaqmc.estimator.spin.SpinSquared` can penalize spin contamination by adding $w \langle P_L \rangle^2$ (where $P_L = \operatorname{Re}(S^2_\text{local}) - |S_z|(|S_z|+1)$ is the non-constant $S_- S_+$ contribution) through `loss_weight` ({func}`~jaqmc.estimator.loss_grad.loss_term`), with parameter gradient $2 w \langle P_L \rangle \nabla_\theta \langle P_L \rangle$. Rather than relying on the Hermitian operator identity, `SpinSquared` differentiates $P_L$ directly with respect to both the sampling distribution $|\psi_\theta|^2$ and $\theta$:
+
+$$
+\nabla_\theta \langle P_L \rangle
+  = 2 \left\langle
+      (\operatorname{Re} \nabla_\theta \log\psi_\theta) (P_L - \langle P_L \rangle)
+    \right\rangle
+    + \langle \nabla_\theta P_L \rangle.
+$$
+
+Enabling the estimator (`estimators.spin.enabled=true`) and setting a nonzero `loss_weight` (default `0.0`) activates the spin penalty, often paired with `mode: single_electron` to keep training step cost low:
+
+```yaml
+estimators:
+  spin:
+    enabled: true
+    mode: single_electron
+    loss_weight: 1.0
+```
 
 ## See also
 
 - Gradient estimation and outlier clipping: <project:loss-grad.md>
-- Training configuration: [Molecule](#train-estimators), [Solid](#solid-train-estimators), [Electron gas](#electron-gas-config)
-- Evaluation configuration: [Molecule](#molecule-estimators), [Solid](#solid-estimators), [Electron gas](#electron-gas-config)
+- Training configuration: [Molecule](#train-estimators), [Solid](#solid-train-estimators), [Electron gas](#electron-gas-train-estimators)
+- Evaluation configuration: [Molecule](#molecule-estimators), [Solid](#solid-estimators), [Electron gas](#electron-gas-estimators)
 - API: {class}`~jaqmc.estimator.spin.SpinSquared`

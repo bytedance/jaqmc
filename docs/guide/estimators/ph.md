@@ -3,12 +3,12 @@
 For configuration options, see the estimator sections of each system's config reference ([molecule](#molecule-estimators), [solid](#solid-estimators)).
 
 Pseudo-Hamiltonian (PH) pseudopotentials are an alternative pseudopotential
-family that sits parallel to semi-local [ECP](project:ecp.md)
+family that sits parallel to semi-local [ECP](ecp.md)
 pseudopotentials. Here, `ECP` refers specifically to the semi-local effective
 core potential family, while `PH` refers to the local Pseudo-Hamiltonian
 family. Like an ECP, PH replaces the explicit treatment of core electrons.
 Unlike an ECP, PH does *not* introduce a nonlocal angular-momentum projector
-($|lm\rangle\langle lm|$ in the ECP form); instead, the angular content of the
+($|lm\rangle\langle lm|$ in the ECP form). Instead, the angular content of the
 pseudopotential is absorbed into a position-dependent kinetic operator. As a
 result, PH energy evaluation needs no spherical quadrature, no random
 rotation, and no localization approximation, and PH is significantly cheaper
@@ -34,14 +34,16 @@ system:
 
 In the example above, every `Fe` atom uses PH, every `Li` atom uses the
 `ccecp` ECP, and any other element is treated all-electron. PH, ECP, and
-all-electron atoms may coexist in the same molecule or solid.
+all-electron atoms may coexist in the same molecule or solid. Under periodic
+boundary conditions (in `solid`), `PHEnergy` evaluates electron-atom
+displacements using the minimum-image convention.
 
 ## Kinetic backend
 
 When PH is active, {class}`~jaqmc.estimator.ph.PHEnergy` computes the kinetic energy in place of a standalone {class}`~jaqmc.estimator.kinetic.EuclideanKinetic`. Its `kinetic_backend` field (exposed as `estimators.energy.ph.kinetic_backend` in the molecule and solid workflows) selects the evaluation strategy:
 
-- `forward_laplacian` (default) — Forward Laplacian evaluation through JaQMC's internal `jaqmc.laplacian.forward_laplacian` implementation, following [Fu et al. (2025)](https://arxiv.org/abs/2505.19909). This is the fast path and is recommended for production runs. When the wavefunction supports reduced-precision Jacobian contractions (such as `fp16_jac`), this path can be accelerated via `wf.precision` or `estimators.energy.ph.wavefunction_precision` (see <project:../mixed-precision.md>).
-- `standard` — Reverse-mode evaluation via `jax.grad` / `jax.hessian`, following [Bennett et al. (2022)](https://doi.org/10.1021/acs.jctc.1c00992). Slower than `forward_laplacian` but useful as a cross-check and in environments where the Forward Laplacian path is unavailable.
+- `forward_laplacian` (default): Forward Laplacian evaluation through JaQMC's internal `jaqmc.laplacian.forward_laplacian` implementation, following [Fu et al. (2025)](https://arxiv.org/abs/2505.19909). This is the fast path and is recommended for production runs; reduced-precision Jacobian contraction modes such as `fp16_jac` specifically accelerate this backend (see <project:../mixed-precision.md>).
+- `standard`: Reverse-mode evaluation via `jax.grad` / `jax.hessian`, following [Bennett et al. (2022)](https://doi.org/10.1021/acs.jctc.1c00992). Slower than `forward_laplacian`, useful as a cross-check or in environments where the Forward Laplacian path is unavailable.
 
 :::{note}
 On PH runs the kinetic backend is controlled exclusively by `estimators.energy.ph.kinetic_backend`. The molecule and solid workflows disable `estimators.energy.kinetic` when `system.pp` selects PH for any atom, so `estimators.energy.kinetic.*` settings have no effect.
@@ -53,9 +55,9 @@ For the algorithm behind each backend, see [Backends](#ph-backends) below.
 
 On a PH run the energy stats include:
 
-- `energy:kinetic` — the PH-modified kinetic contribution. This replaces the ordinary kinetic energy used on non-PH runs.
-- `energy:ph` — the local PH potential contribution, summed over PH atoms.
-- `energy:potential` — the bare electron-nucleus and electron-electron Coulomb terms, unchanged from non-PH runs.
+- `energy:kinetic`: the PH-modified kinetic contribution. This replaces the ordinary kinetic energy used on non-PH runs.
+- `energy:ph`: the local PH potential contribution, summed over PH atoms.
+- `energy:potential`: the bare electron-nucleus and electron-electron Coulomb terms, unchanged from non-PH runs.
 
 The total energy is the sum of these, plus any semi-local ECP contributions
 when PH and ECP coexist.
@@ -87,7 +89,7 @@ $$
 
 where $\mathbf{r}_{ia} = \mathbf{x}_i - \mathbf{R}_a$, $r_{ia} = |\mathbf{r}_{ia}|$, and $\ell_2(r) = r \cdot v_{L^2}(r)$ (the bundled XML tables store the radial pseudopotential in this $r \cdot V$ form). The sum runs only over PH-treated atoms.
 
-$M_i$ must remain positive definite for the PH derivative to be well defined. If interpolated tables drive an eigenvalue non-positive, both backends propagate NaN into `energy:kinetic` rather than silently flooring the eigenvalue; see [Backends](#ph-backends) for the per-backend mechanism.
+$M_i$ must remain positive definite for the PH derivative to be well defined. If interpolated tables drive an eigenvalue non-positive, both backends propagate NaN into `energy:kinetic` rather than silently flooring the eigenvalue (see [Backends](#ph-backends) for the per-backend mechanism).
 
 (ph-first-order-vector)=
 ### First-order vector $b$
@@ -100,7 +102,7 @@ b_i = -\nabla \cdot \left(M_i - \tfrac{1}{2} I\right)
     = \sum_{a \in \text{PH}} 2\, \frac{\ell_2(r_{ia})}{r_{ia}}\, \mathbf{r}_{ia}.
 $$
 
-The closed form on the right is what the production backend uses directly; the standard backend instead differentiates $M - I/2$ numerically with `jax.jacfwd` (see [Backends](#ph-backends)).
+The closed form on the right is what the production backend uses directly, while the standard backend differentiates $M - I/2$ numerically with `jax.jacfwd` (see [Backends](#ph-backends)).
 
 ### Zero-order residual
 
@@ -121,12 +123,12 @@ $$
   = \verb|energy:ph| + \verb|energy:potential|\big|_{\text{PH atoms}}
 $$
 
-recovers the paper-form local channel without any masking between the two estimators. This mirrors how {class}`~jaqmc.estimator.ecp.estimator.ECPEnergy` composes additively with `potential_energy`.
+recovers the paper-form local channel without any masking between the two estimators. This mirrors how {class}`~jaqmc.estimator.ecp.ECPEnergy` composes additively with `potential_energy`.
 
 (ph-backends)=
 ## Backends
 
-Both backends compute the same operator decomposition shown in [Local energy formulas](#ph-formulas); they differ only in *how* the derivatives of $\log\psi$ are obtained. The user-facing knob is documented in [Kinetic backend](#kinetic-backend) above.
+Both backends compute the same operator decomposition shown in [Local energy formulas](#ph-formulas), differing only in *how* the derivatives of $\log\psi$ are obtained. The user-facing knob is documented in [Kinetic backend](#kinetic-backend) above.
 
 (ph-backend-fl)=
 ### Forward Laplacian backend
@@ -151,7 +153,7 @@ $$
 
 so a single `jaqmc.laplacian.forward_laplacian` evaluation of $g$ yields both $-\mathrm{Tr}(M_i H_i)$ and $-g_i^\top M_i g_i$ summed over electrons. The remaining $b_i^\top g_i$ term is added using the closed-form $b_i$ from [First-order vector b](#ph-first-order-vector) and a separate `jax.grad` call for $\nabla_{\mathbf{x}} \log\psi$.
 
-If $M_i$ is not positive definite at the evaluation point, `jnp.linalg.cholesky` returns NaN and `energy:kinetic` becomes NaN — the expected loud failure mode for this backend.
+If $M_i$ is not positive definite at the evaluation point, `jnp.linalg.cholesky` returns NaN and `energy:kinetic` becomes NaN, which is the expected loud failure mode for this backend.
 
 (ph-backend-standard)=
 ### Standard backend
@@ -159,19 +161,18 @@ If $M_i$ is not positive definite at the evaluation point, `jnp.linalg.cholesky`
 The paper-faithful reverse-mode reference path, following [Bennett et al. (2022)](https://doi.org/10.1021/acs.jctc.1c00992). It assembles each term in $E_{\text{PH}, i} = -\mathrm{Tr}(M_i H_i) - g_i^\top M_i g_i + b_i^\top g_i$ directly:
 
 - $g_i$ via `jax.grad` of $\log\psi$.
-- $H_i$ via `jax.hessian` of $\log\psi$ (the per-electron diagonal $3\times 3$ block; cross-electron blocks do not enter the PH derivative term).
+- $H_i$ via `jax.hessian` of $\log\psi$ (the per-electron diagonal $3\times 3$ block, since cross-electron blocks do not enter the PH derivative term).
 - $M_i$ assembled in the closed form of [Mass matrix M](#ph-mass-matrix).
 - $b_i$ obtained as $-\nabla \cdot (M - I/2)$ via `jax.jacfwd`, which is algebraically the same as the analytic identity used by the Forward Laplacian backend but reaches it through a different code path.
 - The three contractions are then performed by explicit `jnp.einsum` calls.
 
 Non-PD assembly is caught with an explicit eigenvalue guard on $M_i$ that returns a NaN-filled matrix, matching the loud-failure behavior of the Forward Laplacian backend by a different mechanism.
 
-This backend is slower than the Forward Laplacian path but easier to read and serves as the math anchor exercised by the parity test; performance work and pathological-input hardening live in the Forward Laplacian backend.
+Because it avoids Forward Laplacian tracing, this backend is slower than `forward_laplacian` and is intended for numerical cross-checks or environments where the Forward Laplacian path is unavailable.
 
 ## See also
 
-- [Pseudopotentials (ECP)](project:ecp.md) — the sibling semi-local
-  pseudopotential family.
-- [Kinetic energy](project:kinetic.md) — the standalone kinetic estimator used on non-PH systems.
+- [Pseudopotentials (ECP)](ecp.md): the sibling semi-local pseudopotential family.
+- [Kinetic energy](kinetic.md): the standalone kinetic estimator used on non-PH systems.
 - Configuration: [Molecule](#molecule-estimators), [Solid](#solid-estimators)
 - API: {class}`~jaqmc.estimator.ph.PHEnergy`

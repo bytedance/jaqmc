@@ -29,7 +29,8 @@ class PotentialEnergy(PerWalkerEstimator):
         rngs: PRNGKey,
     ) -> tuple[dict[str, jnp.ndarray], object]:
         del params, prev_walker_stats, rngs
-        r = jnp.linalg.norm(data["electrons"][0] - data["atoms"][0])
+        # Minimal single-electron, single-atom toy example
+        r = jnp.linalg.norm(data.electrons[0] - data.atoms[0])
         return {"energy:potential": -1.0 / r}, state
 ```
 

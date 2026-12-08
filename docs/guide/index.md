@@ -24,7 +24,7 @@ Use this section when you already picked a system and want to run, analyze, tune
 ## Physics and Estimators
 
 - <project:estimators/index.md> — estimator physics, formulas, and computational details.
-- <project:periodic-boundaries.md> — PBC concepts and practical implications for solids.
+- <project:periodic-boundaries.md> — PBC concepts and practical implications for periodic systems.
 
 ## Scale and Reliability
 
@@ -36,19 +36,19 @@ Use this section when you already picked a system and want to run, analyze, tune
 :hidden:
 :maxdepth: 2
 
-configuration.md
 running-workflows.md
+configuration.md
 runtime-configuration.md
-wavefunction.md
-estimators/index.md
-optimizers/index.md
-sampling.md
-periodic-boundaries.md
-writers.md
-mixed-precision.md
-multi-device.md
 training-stats.md
 analyzing-evaluations.md
 analyzing-wavefunctions.md
+wavefunction.md
+optimizers/index.md
+sampling.md
+writers.md
+estimators/index.md
+periodic-boundaries.md
+mixed-precision.md
+multi-device.md
 troubleshooting.md
 ```

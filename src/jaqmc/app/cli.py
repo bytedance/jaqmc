@@ -199,6 +199,16 @@ def hydrogen_atom_train(configs, dotlist, dry_run: bool):
     workflow(dry_run)
 
 
+@hydrogen_atom.add_command
+@make_cli(name="evaluate", help="Evaluate a trained hydrogen atom model.")
+def hydrogen_atom_evaluate(configs, dotlist, dry_run: bool):
+    from .hydrogen_atom import HydrogenAtomEvalWorkflow
+
+    workflow = HydrogenAtomEvalWorkflow.from_config(configs, dotlist)
+    workflow.initialize_runtime(dry_run)
+    workflow(dry_run)
+
+
 # --- molecule ---
 
 

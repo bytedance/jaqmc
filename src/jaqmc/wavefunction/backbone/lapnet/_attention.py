@@ -34,7 +34,7 @@ def lapnet_sparse_attention(
     """Compute LapNet attention values before the output projection.
 
     Returns:
-        Attention output with shape `(n_electrons, num_heads, heads_dim)`.
+        Attention output with shape ``(n_electrons, num_heads, heads_dim)``.
     """
     q, k, v = (x.astype(query.dtype) for x in (query, key, value))
     scale = jnp.sqrt(jnp.asarray(q.shape[-1], dtype=q.dtype))

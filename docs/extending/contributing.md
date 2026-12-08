@@ -31,7 +31,7 @@ Those checks can also be run manually from the command line.
 ```bash
 ruff check . && ruff format .   # Lint and format
 mypy .                          # Type checking
-prek run --all-files            # All pre-commit hooks
+uvx prek run --all-files        # All pre-commit hooks (or `prek run --all-files` if installed)
 ```
 
 ### VS Code Setup
@@ -91,7 +91,7 @@ For classes decorated with `@configurable_dataclass` (and `Wavefunction` subclas
 
 ```bash
 pytest                          # Full suite
-pytest -n 4                     # Parallel via pytest-xdist (adjust worker count for available RAM)
+pytest -n 4                     # Parallel via pytest-xdist (use an explicit worker count; avoid -n auto in containers to prevent OOM)
 pytest path/to/test_file.py     # Single file
 ```
 
@@ -99,7 +99,7 @@ Tests focus on observable behavior and public contracts so internal refactors do
 
 `tests/conftest.py` also provides project-specific options and markers.
 
-- **Simulated CPU devices.** The test suite defaults to 2 simulated CPU devices (`--n-cpu-devices=2`) so `pmap` and sharding paths run on single-CPU machines. Passing `--n-cpu-devices=4` overrides the simulated device count.
+- **Simulated CPU devices.** The test suite defaults to 2 simulated CPU devices (`--n-cpu-devices=2`) so `shard_map` and sharding paths run on single-CPU machines. Passing `--n-cpu-devices=4` overrides the simulated device count.
 - **Precision markers.** The `@pytest.mark.x64_modes` marker runs a test under both `float32` and `float64`, while `@pytest.mark.requires_x64` enables double precision for tests that require it.
 
 ## Previewing Documentation
@@ -119,3 +119,8 @@ uv run --group docs sphinx-build -W -b html docs docs/_build/html
 ## Pull Requests
 
 Pull requests should have focused commits and a description that explains *why* the change is needed (including any deliberate design trade-offs or shared framework changes), with all pre-commit hooks and relevant tests passing.
+
+## See Also
+
+- <project:index.md> for architecture and extension guides
+- <project:../contrib/adding-contributions.md> for standalone contributed packages

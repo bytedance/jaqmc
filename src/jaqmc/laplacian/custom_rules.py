@@ -64,9 +64,9 @@ def _warn_on_suspicious_rule_closure(rule: Callable):
     if captured:
         warnings.warn(
             "custom_laplacian rule closes over nontrivial Python state. "
-            "Because rules are recovered lazily from a registry, later mutations "
-            "of captured state may not be visible to JAX staging. Prefer passing "
-            "changing values as explicit function arguments.",
+            "Later mutations of captured state may not be visible to JAX staging "
+            "once traced. Prefer passing changing values as explicit function "
+            "arguments.",
             stacklevel=3,
         )
 

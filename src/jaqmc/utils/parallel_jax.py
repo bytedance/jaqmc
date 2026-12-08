@@ -58,6 +58,23 @@ def shard_rngs(rng: PRNGKey) -> PRNGKey:
 
 
 def shard_map(f, /, *, mesh, in_specs, out_specs, check_vma=True):
+    """Wrap ``jax.shard_map`` with automatic squeezing of sharded PRNG keys.
+
+    Sharded PRNG keys (mapped with :data:`DATA_PARTITION`) arrive inside ``f``
+    as scalar keys and are re-expanded on exit so callers can pass keys created
+    by :func:`shard_rngs` directly.
+
+    Args:
+        f: Function to execute per device shard.
+        mesh: JAX device mesh.
+        in_specs: Input partition specs.
+        out_specs: Output partition specs.
+        check_vma: Whether to enable varying-manual-axes checks.
+
+    Returns:
+        A shard-mapped callable wrapping ``f``.
+    """
+
     def map_keys(specs, tree, fn):
         return jax.tree.map(
             lambda s, sub: (
@@ -231,7 +248,7 @@ def process_allgather[ValueT](x: ValueT) -> ValueT:
     to access the full dataset on each process.
 
     This function should mimic the behavior of
-    `jax.experimental.multihost_utils.process_allgather(x, tiled=True)`,
+    ``jax.experimental.multihost_utils.process_allgather(x, tiled=True)``,
     which is only available for JAX >= 0.8.X
 
     Args:

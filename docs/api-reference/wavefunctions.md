@@ -2,7 +2,7 @@
 
 A wavefunction maps electron configurations to log-amplitudes (and optionally signs or phases). All JaQMC wavefunctions are [Flax Linen modules](inv:flax:py:class#flax.linen.Module) that subclass {class}`~jaqmc.wavefunction.Wavefunction`.
 
-For architecture-specific options (FermiNet, LapNet, Psiformer, and system-specific wavefunctions), see the configuration reference pages ([Molecules](../systems/molecule/train.md), [Solids](../systems/solid/train.md), [Quantum Hall](../systems/hall/train.md)).
+For choosing and tuning built-in architectures, see <project:../guide/wavefunction.md> and the system configuration references under <project:../systems/index.md>. For writing custom architectures, see <project:../extending/wavefunctions.md>.
 
 ## Base class and protocols
 
@@ -19,7 +19,7 @@ For architecture-specific options (FermiNet, LapNet, Psiformer, and system-speci
 .. autoclass:: jaqmc.wavefunction.WavefunctionInit
    :special-members: __call__
 
-.. autotype:: jaqmc.wavefunction.base.NumericWavefunctionEvaluate
+.. autotype:: jaqmc.wavefunction.NumericWavefunctionEvaluate
 
 .. autoclass:: jaqmc.wavefunction.SpinorWavefunctionEvaluate
    :special-members: __call__
@@ -64,8 +64,13 @@ For architecture-specific options (FermiNet, LapNet, Psiformer, and system-speci
    :members:
 .. autoclass:: jaqmc.wavefunction.backbone.lapnet.LapNetBackbone
    :members:
+   :exclude-members: setup
 .. autoclass:: jaqmc.wavefunction.backbone.lapnet.LapNetLayer
    :members:
+   :exclude-members: setup
+.. autofunction:: jaqmc.wavefunction.backbone.lapnet.lapnet_sparse_attention
+.. autodata:: jaqmc.wavefunction.backbone.lapnet.QKProjection
+.. autodata:: jaqmc.wavefunction.backbone.lapnet.QKStreams
 .. autoclass:: jaqmc.wavefunction.backbone.psiformer.PsiformerBackbone
    :members:
 .. autoclass:: jaqmc.wavefunction.backbone.psiformer.PsiformerLayer

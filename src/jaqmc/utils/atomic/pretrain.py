@@ -34,7 +34,17 @@ class OrbitalReference(Protocol):
 
 @configurable_dataclass
 class PretrainLossEstimator(PerWalkerEstimator):
-    """Estimator matching neural-network orbitals to a reference."""
+    """Estimator matching neural-network orbitals to a reference.
+
+    Args:
+        orbitals_fn: Wavefunction orbital evaluator (runtime dep).
+        orbital_ref: Reference implementing
+            :class:`~jaqmc.utils.atomic.pretrain.OrbitalReference`
+            (runtime dep).
+        nspins: Tuple of ``(n_alpha, n_beta)`` electron counts (runtime dep).
+        full_det: Whether to match full-determinant block-diagonal targets
+            instead of separate spin-up and spin-down blocks.
+    """
 
     orbitals_fn: NumericWavefunctionEvaluate = runtime_dep()
     orbital_ref: OrbitalReference = runtime_dep()

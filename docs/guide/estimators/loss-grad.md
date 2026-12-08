@@ -1,6 +1,10 @@
 # Loss and gradient
 
-During VMC training, gradient-enabled estimators ({class}`~jaqmc.estimator.total_energy.TotalEnergy`, {class}`~jaqmc.estimator.overlap.Overlap`, {class}`~jaqmc.estimator.spin.SpinSquared`, and {class}`~jaqmc.estimator.angular_momentum.SphericalAngularMomentum`) compute parameter gradients for VMC optimization using the shared helpers in {mod}`jaqmc.estimator.loss_grad`. For energy minimization, the goal is to find wavefunction parameters $\theta$ that minimize the variational energy
+During VMC training, gradient-enabled estimators ({class}`~jaqmc.estimator.total_energy.TotalEnergy`, {class}`~jaqmc.estimator.overlap.Overlap`, {class}`~jaqmc.estimator.spin.SpinSquared`, and {class}`~jaqmc.estimator.angular_momentum.SphericalAngularMomentum`) compute parameter gradients for VMC optimization using the shared helpers in {mod}`jaqmc.estimator.loss_grad`.
+
+## VMC energy gradient
+
+For energy minimization, the goal is to find wavefunction parameters $\theta$ that minimize the variational energy
 
 $$
 E(\theta) = \frac{\langle \psi_\theta | H | \psi_\theta \rangle}
@@ -22,22 +26,49 @@ where $\langle \cdot \rangle$ is the Monte Carlo average over walkers. Each walk
 
 The $\langle E_L \rangle$ baseline arises from differentiating the ratio $\langle \psi|H|\psi \rangle / \langle \psi|\psi \rangle$ (quotient rule) and accounts for the fact that neural network wavefunctions are not normalized. It also reduces the variance of the gradient estimate, since walkers near the mean energy contribute little.
 
-Penalty estimators contribute weighted local terms via {func}`~jaqmc.estimator.loss_grad.loss_term` (`loss_weight` on each estimator, plus the direct derivative $\langle \nabla_\theta \mathcal{O}_L \rangle$ when $\mathcal{O}_L$ itself depends on $\theta$, and any nonlinear penalty wrapper $f(\langle \mathcal{O}_L \rangle)$). During training, {class}`~jaqmc.estimator.loss_grad.LossGrad` sums all active $\partial \mathcal{L} / \partial \log\psi$ terms into a single effective local Hamiltonian while keeping `total_energy` as the unpenalized variational energy.
+(penalty-loss-terms)=
+## Penalty loss terms
 
-By default, {class}`~jaqmc.estimator.loss_grad.LossGrad` evaluates $\log\psi$ and $\nabla_\theta \log\psi$ at the wavefunction's default precision (`wf.precision`). Set `train.grads.wavefunction_precision` (default `null`) to override the mode for gradient evaluation (see <project:../mixed-precision.md>).
+Penalty estimators contribute weighted terms via {func}`~jaqmc.estimator.loss_grad.loss_term`. For a Hermitian operator $\hat{\mathcal{O}}$ with local value $\mathcal{O}_L = \hat{\mathcal{O}}\psi_\theta / \psi_\theta$, penalty weight $w$, and optional scalar wrapper $f$ (identity by default, or $f(u) = u^2$ for squared penalties such as spin contamination), the contribution to the loss is $w\, f(\langle \hat{\mathcal{O}} \rangle)$, and its parameter gradient is
+
+$$
+\nabla_\theta \bigl(w\, f(\langle \hat{\mathcal{O}} \rangle)\bigr)
+  = w\, f'(\langle \hat{\mathcal{O}} \rangle) \left[
+      2 \operatorname{Re}\!\left\langle
+        (\nabla_\theta \log\psi_\theta)^* (\mathcal{O}_L - \langle \mathcal{O}_L \rangle)
+      \right\rangle
+      + \langle \nabla_\theta \hat{\mathcal{O}} \rangle
+    \right].
+$$
+
+For $\theta$-independent Hermitian operators (`TotalEnergy`, `Overlap`, and `SphericalAngularMomentum`), the explicit operator derivative $\langle \nabla_\theta \hat{\mathcal{O}} \rangle$ vanishes. An estimator can also differentiate the local observable $\mathcal{O}_L$ directly with respect to both $|\psi_\theta|^2$ and $\theta$, as used by {class}`~jaqmc.estimator.spin.SpinSquared` (see <project:spin.md> and {mod}`jaqmc.estimator.loss_grad`).
+
+During training, {class}`~jaqmc.estimator.loss_grad.LossGrad` sums all active weighted local observables $w\, f'(\langle \mathcal{O}_L \rangle)\, \mathcal{O}_L$ into a single effective local Hamiltonian $H_{\text{eff},L}$ while keeping `total_energy` as the unpenalized variational energy, and adds any direct parameter gradients separately under the same outlier mask.
 
 ## Outlier clipping
 
-Before centering the effective local Hamiltonian $H_{\text{eff},L}$ for the covariance gradient, {class}`~jaqmc.estimator.loss_grad.LossGrad` (`train.grads.*`) clips $H_{\text{eff},L}$ across the walker batch to suppress extreme outliers. This affects the gradient only, while reported losses remain unclipped averages. The following methods can be chosen via `train.grads.clip_method`:
+Before centering the effective local Hamiltonian $H_{\text{eff},L}$ for the covariance gradient, {class}`~jaqmc.estimator.loss_grad.LossGrad` (`train.grads.*`) clips $H_{\text{eff},L}$ across the walker batch to suppress extreme outliers. This affects the gradient only, while reported losses remain unclipped averages. Let $s$ denote `train.grads.clip_scale` (default `5.0`, though individual system workflows may override this). The following methods can be chosen via `train.grads.clip_method`:
 
-- `mad` (Default): clips to $[\mathrm{median}(H_{\text{eff},L}) - s \cdot \mathrm{median}(|H_{\text{eff},L} - \mathrm{median}(H_{\text{eff},L})|),\; \mathrm{median}(H_{\text{eff},L}) + s \cdot \mathrm{median}(|H_{\text{eff},L} - \mathrm{median}(H_{\text{eff},L})|)]$.
-- `iqr`: clips to $[Q_1 - s \cdot \mathrm{IQR},\; Q_3 + s \cdot \mathrm{IQR}]$, where $Q_1$ and $Q_3$ are the quartiles and `s` is `train.grads.clip_scale` (default `5.0`).
+- `mad` (default): clips to $[m - s \cdot \mathrm{MAD},\; m + s \cdot \mathrm{MAD}]$, where $m = \mathrm{median}(H_{\text{eff},L})$ and $\mathrm{MAD} = \mathrm{median}(|H_{\text{eff},L} - m|)$.
+- `iqr`: clips to $[Q_1 - s \cdot \mathrm{IQR},\; Q_3 + s \cdot \mathrm{IQR}]$, where $Q_1$ and $Q_3$ are the first and third quartiles.
 - `none`: disables clipping entirely.
 
-Decreasing `clip_scale` clips more aggressively, which stabilises gradients but biases the estimator.
+For complex wavefunctions, the real and imaginary parts of $H_{\text{eff},L}$ are clipped separately. Decreasing `clip_scale` clips more aggressively, which stabilizes gradients at the cost of introducing bias. For noisy runs, you can tighten `clip_scale` from the default `5.0`:
+
+```yaml
+train:
+  grads:
+    clip_method: mad
+    clip_scale: 3.0
+```
+
+## Wavefunction precision
+
+For mixed-precision runs, `LossGrad` inherits `wf.precision` by default and can be overridden separately via `train.grads.wavefunction_precision` (see <project:../mixed-precision.md>).
 
 ## See also
 
 - Penalty estimators: <project:overlap.md>, <project:spin.md>, [Angular momentum penalties](../../systems/hall/index.md#angular-momentum-penalties)
-- Configuration: [Molecule](#train-grads), [Solid](#solid-train-grads), [Hall](../../systems/hall/train.md), [Moire](../../systems/moire/train.md), [Electron gas](#electron-gas-config)
+- Custom penalties: [Add a Penalty Loss Term](#custom-penalty-loss)
+- Configuration: Gradient configuration references under <project:../../systems/index.md>
 - API: {func}`~jaqmc.estimator.loss_grad.loss_term`, {class}`~jaqmc.estimator.loss_grad.LossGrad`, {class}`~jaqmc.estimator.total_energy.TotalEnergy`

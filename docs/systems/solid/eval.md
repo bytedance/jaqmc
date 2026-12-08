@@ -70,10 +70,11 @@ Gaussian proposal.
 
 The evaluation NPY writer is always enabled because its per-step statistics
 are required for digest computation, and it writes to `evaluation_stats.npy`.
-Other writers are disabled by default; add one by setting its `module` key, such
-as `writers.console.module=console` or `writers.csv.module=csv`. The CSV writer
-writes `evaluation_stats.csv` in `workflow.save_path` and takes no extra
-configuration keys.
+Other writers are disabled by default. Add one by setting its `module` key,
+such as `writers.csv.module=csv` or
+`writers.console.module=console writers.console.fields=total_energy_real` (see
+<project:../../guide/writers.md>). The CSV writer writes `evaluation_stats.csv`
+in `workflow.save_path` and takes no extra configuration keys.
 
 ### Console writer (`writers.console.*`)
 

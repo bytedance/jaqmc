@@ -35,7 +35,8 @@ my components read while the run is executing."
 
 Most high-level extension hooks use `Data` in its single-walker form. A
 wavefunction or `evaluate_single_walker` implementation usually receives one walker's
-values in that object.
+values in that object. Fields can be accessed either as attributes (`data.electrons`)
+or by key (`data["electrons"]`).
 
 It is not limited to electron coordinates. Built-in apps already use
 {class}`~jaqmc.data.Data` for other system inputs such as atomic positions and
@@ -147,15 +148,15 @@ JaQMC uses it to drive real framework behavior:
 - {meth}`~jaqmc.data.BatchedData.process_allgather` gathers batched fields from
   sharded execution
 
-Built-in molecule, solid, and Hall apps all currently batch only `electrons`.
-That is the convention to copy unless you have a concrete reason to do
+Most built-in apps batch only `electrons`. That single-field `electrons`
+layout is the convention to copy unless you have a concrete reason to do
 something else.
 
 You do not always have to construct {class}`~jaqmc.data.BatchedData` yourself.
 Simple examples can return plain {class}`~jaqmc.data.Data` from `data_init`,
 and JaQMC will wrap it using the usual built-in assumption that `electrons` is
 the batched particle field. In that case the returned `Data` object is already
-batch-shaped on `electrons`; JaQMC is only adding the `fields_with_batch`
+batch-shaped on `electrons`, and JaQMC only adds the `fields_with_batch`
 metadata. Return explicit
 {class}`~jaqmc.data.BatchedData` when your custom layout needs different
 batching metadata.
@@ -172,3 +173,8 @@ contract.
 Use the built-in convention when you want to match JaQMC examples and defaults.
 Deviate from it only when the alternative is clearly better for your custom
 system or method.
+
+## Next Steps
+
+- <project:writing-workflows.md> for building a complete workflow with `Data` and `data_init`
+- <project:wavefunctions.md> and <project:custom-components/index.md> for writing components that consume `Data`

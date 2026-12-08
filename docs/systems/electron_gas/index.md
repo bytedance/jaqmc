@@ -5,6 +5,8 @@ systems. This page describes the currently supported three-dimensional
 homogeneous electron gas (HEG, or jellium) in a simple-cubic cell. It uses the
 finite-cell jellium Hamiltonian and Wigner-Seitz density convention of
 [Li et al., Nature Communications 13, 7895 (2022)](https://doi.org/10.1038/s41467-022-35627-1).
+Energies are reported in Hartree (1 Ha = 27.211 eV = 627.5 kcal/mol), and
+lengths are in Bohr.
 
 ## Define the system
 
@@ -28,13 +30,19 @@ $$
 L = \Omega^{1/3}.
 $$
 
-The default twist is Gamma. Set `system.twist`, in fractional reciprocal-cell
-coordinates, to use a different twist. Integer shifts are physically
-equivalent.
+The default twist is Gamma (`[0.0, 0.0, 0.0]`). Set `system.twist` to a
+three-component vector in fractional reciprocal-cell coordinates (for example,
+`system.twist='[0.25, 0.25, 0.25]'`) to apply
+[twisted boundary conditions](#twisted-boundary-conditions). Integer shifts are
+physically equivalent. For all system options and defaults, see the
+[training configuration reference](#electron-gas-train-system).
 
 ## Train and evaluate
 
-The following command trains a 14-electron, unpolarized HEG at $r_s=1$:
+`jaqmc electron-gas train` runs two stages automatically: analytic plane-wave
+pretraining followed by VMC optimization, with no external SCF calculation or
+reference file required. The following command trains a 14-electron,
+unpolarized HEG at $r_s=1$:
 
 ```bash
 jaqmc electron-gas train \
@@ -44,7 +52,8 @@ jaqmc electron-gas train \
   workflow.save_path=./runs/heg_n14_rs1
 ```
 
-Evaluate the trained wavefunction using the same system settings:
+Once training has converged, evaluate the trained wavefunction using the same
+system settings:
 
 ```bash
 jaqmc electron-gas evaluate \
@@ -55,10 +64,16 @@ jaqmc electron-gas evaluate \
   workflow.save_path=./runs/heg_n14_rs1_eval
 ```
 
-For statistically meaningful energies, reblock the saved
-`evaluation_stats.npy` series instead of treating consecutive samples as
-independent. See [Running Workflows](../../guide/running-workflows.md) for
-checkpoint and evaluation mechanics.
+The default training configuration runs 1,000 pretraining iterations and
+200,000 VMC training iterations. Because the wavefunction uses complex
+[Bloch phases](#bloch-phases-in-the-wavefunction), monitor and reblock
+`total_energy_real` (see <project:../../guide/training-stats.md> and
+<project:../../guide/analyzing-evaluations.md>).
+
+For a short sanity-check run, see {ref}`recipe-fast-debug-run`, or inspect the
+full resolved configuration with `--dry-run`. Shared checkpoint and evaluation
+mechanics are covered in <project:../../guide/running-workflows.md>, and full
+key defaults are listed in <project:train.md> and <project:eval.md>.
 
 :::{admonition} Multi-GPU and mixed-precision training
 :class: tip
@@ -90,18 +105,18 @@ $$
 
 Here $\mathbf R$ and $\mathbf G$ are direct- and reciprocal-lattice vectors,
 respectively, and the prime omits $i=j,\mathbf R=0$. The final term is the
-uniform neutralizing-background correction; the Ewald parameter $\alpha$
-cancels when the sums are converged. The shared kinetic estimator defaults to
-the sparse Forward Laplacian implementation.
+uniform neutralizing-background correction, and the Ewald parameter $\alpha$
+cancels when the sums are converged.
 
-The wavefunction uses JaQMC's periodic solid ansatz without envelope decay.
-Each determinant is a full $N\times N$ electron-by-orbital matrix;
-`wf.full_det=false` is not supported.
+The wavefunction uses JaQMC's periodic solid ansatz without envelope decay,
+with full $N\times N$ electron-by-orbital determinants.
 
 Pretraining uses analytic plane-wave orbitals rather than a self-consistent
-field calculation. Within each spin channel, reciprocal lattice vectors are
-filled in increasing $|\mathbf{k}|^2$ order. A deterministic tie-break selects
-one occupation when the highest occupied shell is degenerate.
+field calculation. Within each spin channel, twist-shifted plane-wave momenta
+$\mathbf{k} = (\mathbf{n} + \mathbf{t})\mathbf{B}$ (with integer
+$\mathbf{n}$ and canonical fractional twist $\mathbf{t}$) are filled in
+increasing $|\mathbf{k}|^2$ order. A deterministic tie-break selects one
+occupation when the highest occupied shell is degenerate.
 
 ## Limitations
 
@@ -111,26 +126,23 @@ non-cubic simulation cells is planned future work. Individual twists are
 supported, but twist averaging, finite-size corrections, and
 thermodynamic-limit extrapolation must be performed separately.
 
-(electron-gas-config)=
-## Configuration reference
+## Further Reading
 
-The `system.*` options below are specific to the electron gas. The `wf.*`
-options are shared with JaQMC's [periodic solid wavefunction](../solid/index.md);
-the electron-gas workflow disables envelope decay and requires
-`wf.full_det=true`. The `estimators.*` defaults below are shown for `train` (including `loss_weight` settings for VMC gradient and penalty computation, described in [Loss and gradient](../../guide/estimators/loss-grad.md) and [How Estimators Work](../../guide/estimators/index.md)). In `evaluate`, training `loss_weight` fields are omitted.
+- **Configuration reference**: <project:train.md> and <project:eval.md> list
+  the resolved workflow defaults and every supported key.
+- **Training diagnostics**: <project:../../guide/training-stats.md> explains
+  how to read `train_stats.csv` and check convergence.
+- **Periodic boundary conditions**:
+  <project:../../guide/periodic-boundaries.md> explains periodic distance
+  features, Bloch phases, and twisted boundary conditions.
+- **Estimator physics**: <project:../../guide/estimators/index.md> covers
+  Ewald summation, kinetic energy, spin, and overlap estimators.
+- **Running evaluations**: {ref}`recipe-resume-evaluate` and
+  <project:../../guide/analyzing-evaluations.md>.
 
-```{eval-rst}
-.. config-defaults:: jaqmc.app.electron_gas.config.ElectronGasConfig
-   :prefix: system
+```{toctree}
+:hidden:
 
-.. config-defaults:: jaqmc.app.electron_gas.wavefunction.ElectronGasWavefunction
-   :prefix: wf
-
-.. config-defaults::
-   :prefix: estimators
-   :defaults-from: jaqmc.app.electron_gas.workflow.ElectronGasTrainWorkflow
+Training <train.md>
+Evaluation <eval.md>
 ```
-
-Shared workflow, sampler, optimizer, writer, and runtime options are documented
-under [Running Workflows](../../guide/running-workflows.md) and
-[Runtime Configuration](../../guide/runtime-configuration.md).

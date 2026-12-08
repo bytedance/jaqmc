@@ -26,12 +26,12 @@ def iqr_clip(x: jnp.ndarray, scale: float = 100.0) -> jnp.ndarray:
 
 
 def mad_clip(x: jnp.ndarray, scale: float = 100.0) -> jnp.ndarray:
-    """Clip observables using a median absulute deviation window.
+    """Clip observables using a median absolute deviation window.
 
     For complex numbers, the clip is applied on real and imag parts separately.
 
     Returns:
-        Values clipped to the median-centered mean-abs-deviation window.
+        Values clipped to the median-centered median-absolute-deviation window.
     """
     if jnp.iscomplexobj(x):
         return mad_clip(x.real, scale) + 1j * mad_clip(x.imag, scale)

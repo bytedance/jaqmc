@@ -16,7 +16,16 @@ __all__ = ["SolidAtomConfig", "SolidConfig"]
 
 @configurable_dataclass(kw_only=False)
 class SolidAtomConfig:
-    """Input configuration for one primitive-cell atom in fractional coordinates."""
+    """Input configuration for one primitive-cell atom in fractional coordinates.
+
+    Args:
+        symbol: Element symbol (e.g. ``"Li"``, ``"H"``).
+        frac_coords: Fractional coordinates ``[u, v, w]`` with each entry in
+            ``[0, 1)``.
+        charge: Optional effective nuclear charge overriding the default from
+            element atomic number and pseudopotential core electrons.
+        initialization: Per-atom electron initialization settings.
+    """
 
     symbol: str
     frac_coords: list[float]
@@ -42,7 +51,13 @@ class LatticeSpec(Protocol):
 
 @configurable_dataclass
 class LatticeVectors(LatticeSpec):
-    """Primitive-cell lattice specified by three Cartesian vectors."""
+    """Primitive-cell lattice specified by three Cartesian vectors.
+
+    Args:
+        a: First primitive lattice vector ``(x, y, z)``.
+        b: Second primitive lattice vector ``(x, y, z)``.
+        c: Third primitive lattice vector ``(x, y, z)``.
+    """
 
     a: tuple[float | int, float | int, float | int]
     b: tuple[float | int, float | int, float | int]
@@ -54,7 +69,16 @@ class LatticeVectors(LatticeSpec):
 
 @configurable_dataclass
 class LatticeParameters(LatticeSpec):
-    """Primitive-cell lattice specified by edge lengths and angles (in degrees)."""
+    """Primitive-cell lattice specified by edge lengths and angles (in degrees).
+
+    Args:
+        a: Length of the first primitive lattice vector.
+        b: Length of the second primitive lattice vector.
+        c: Length of the third primitive lattice vector.
+        alpha: Angle between ``b`` and ``c`` in degrees.
+        beta: Angle between ``a`` and ``c`` in degrees.
+        gamma: Angle between ``a`` and ``b`` in degrees.
+    """
 
     a: float | int
     b: float | int

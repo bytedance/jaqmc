@@ -46,9 +46,9 @@ dependencies = [
 
 [project.optional-dependencies]
 cuda12 = ["jax[cuda12]>=0.4.36"]
-cuda12_local = ["jax[cuda12_local]>=0.4.36"]
+cuda12-local = ["jax[cuda12-local]>=0.4.36"]
 cuda13 = ["jax[cuda13]>=0.7.0"]
-cuda13_local = ["jax[cuda13_local]>=0.7.0"]
+cuda13-local = ["jax[cuda13-local]>=0.7.0"]
 
 [tool.uv.workspace]
 members = ["contrib/*"]
@@ -58,9 +58,9 @@ override-dependencies = ["setuptools==80.9.0"]
 conflicts = [
     [
         { extra = "cuda12" },
-        { extra = "cuda12_local" },
+        { extra = "cuda12-local" },
         { extra = "cuda13" },
-        { extra = "cuda13_local" },
+        { extra = "cuda13-local" },
     ]
 ]
 
