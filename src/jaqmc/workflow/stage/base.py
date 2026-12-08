@@ -12,11 +12,13 @@ from pathlib import Path
 from typing import Any, Self
 
 import jax
+import jax.numpy as jnp
 from upath import UPath
 
 from jaqmc.array_types import PRNGKey
 from jaqmc.utils import parallel_jax
 from jaqmc.utils.checkpoint import NumPyCheckpointManager
+from jaqmc.utils.compilation_cache import sync_compilation_cache
 from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.signal_handler import GracefulKiller
 from jaqmc.utils.time_tracker import TimeTracker
@@ -140,6 +142,15 @@ class WorkStage[StateT: StageState](ABC):
                 if ckpt.restore_path.is_file()
                 else ckpt.restore_path
             )
+        # Fresh and checkpoint-restored states must have identical JIT signatures.
+        restored = jax.tree.map(
+            lambda x: (
+                jnp.asarray(x, dtype=x.dtype)
+                if isinstance(x, jax.Array) and x.weak_type
+                else x
+            ),
+            restored,
+        )
         state = jax.device_put(restored, parallel_jax.make_sharding(partition))
         if self.config.iterations <= initial_step:
             return state
@@ -171,6 +182,8 @@ class WorkStage[StateT: StageState](ABC):
 
                     if context.signal_handler.exit_requested:
                         raise StageAbort(step, state)
+
+                    sync_compilation_cache()
 
                     now = time.time()
                     is_last = step == self.config.iterations - 1

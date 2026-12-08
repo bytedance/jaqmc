@@ -30,6 +30,47 @@ drop to reduced-precision TensorFloat-32 (TF32).
    :prefix: jax
 ```
 
+### Persistent compilation cache
+
+JaQMC persists JAX compilation artifacts in `<workflow.save_path>/jit_cache`
+by default, allowing compatible computations to reuse compiled executables
+across restarts. An explicit
+{cfgkey}`jax.compilation_cache_dir <guide-runtime-configuration-cfg-jax-compilation-cache-dir>`
+selects a local directory or a remote URI supported by `UPath`, such as
+`hdfs://` or `s3://`. A shared directory enables reuse across runs with different
+save paths:
+
+```yaml
+jax:
+  compilation_cache_dir: /shared/jaqmc/jit_cache
+```
+
+Entries are partitioned into subdirectories by JAX version, device kind, device
+count, and process count. Runs rescheduled across GPU models or node counts
+preload only the matching environment's entries and reuse earlier buckets when
+returning to that environment.
+
+The default reads only the current save directory. Resuming from a different
+`workflow.restore_path` or evaluating a `workflow.source_path` does not preload
+those directories' caches. Setting `jax.compilation_cache_dir` explicitly
+provides cross-directory sharing.
+
+{cfgkey}`jax.enable_compilation_cache <guide-runtime-configuration-cfg-jax-enable-compilation-cache>`
+controls persistent caching. `jax.enable_compilation_cache=false` disables it
+without creating, reading, or writing cache directories. `--dry-run` also
+performs no cache I/O. Storage failures produce warnings and leave the workflow
+running with ordinary JIT compilation.
+
+`JAX_ENABLE_COMPILATION_CACHE` and `JAX_COMPILATION_CACHE_DIR` supply defaults
+unless overridden in YAML or on the CLI. JAX's native `JAX_*` environment
+variables control cache tuning directly, including
+`JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS` for the minimum compilation time
+required to persist an executable. JaQMC defaults
+`JAX_PERSISTENT_CACHE_ENABLE_XLA_CACHES` to `none` when unset to preserve
+cross-run executable reuse. Explicit environment settings are respected,
+although enabling XLA caches can prevent persistent executable cache hits
+across runs.
+
 (distributed-runtime)=
 ## Distributed runtime (`distributed.*`)
 

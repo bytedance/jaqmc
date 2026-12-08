@@ -1,6 +1,8 @@
 # Copyright (c) 2025-2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
+# Copyright 2022 DeepMind Technologies Limited.
+
 r"""Make kfac_jax be able to handle stochastic reconfiguration.
 
 The KFAC algorithm itself is only applicable with real-valued outputs. But it
@@ -46,15 +48,25 @@ $f$ with respect to the parameters of each layer. See `vjp_rc_with_aux` for deta
 Setting the left one $f_n$ as $\psi^*(x)$ is handled in curvature_tags_and_blocks.py.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
+from functools import partial
 from typing import Any
 
 import jax
-from jax import numpy as jnp
+import jax.extend as jex
+import jax.numpy as jnp
 from kfac_jax import BlockDiagonalCurvature
-from kfac_jax._src.tracer import _layer_tag_vjp, cached_transformation
+from kfac_jax._src import layers_and_loss_tags as tags
+from kfac_jax._src import tag_graph_matcher as tgm
+from kfac_jax._src.tracer import (
+    LayerTagVjp,
+    LayerVjpData,
+    LossFunctionInputs,
+    ProcessedJaxpr,
+    cached_transformation,
+)
 
-jax_vjp = jax.vjp  # capture original vjp for monkey patching
+jax_vjp = jax.vjp  # Native VJP for the real and imaginary components.
 
 
 def tree_complex(re_tree, im_tree):
@@ -94,24 +106,153 @@ def vjp_rc_with_aux(fun: Callable, *primals, has_aux=True) -> tuple[Any, Callabl
         return vals_real, vjp_real_fun, aux
 
 
-def patched_layer_tag_vjp(processed_jaxpr, primal_func_args):
-    """Computes primal values and tangents w.r.t. all layer tags.
+class _OrderedVarMap:
+    """Auxiliary values in deterministic first-appearance variable order."""
 
-    Monkey patching the original version with the one supporting R->C.
+    def __init__(
+        self, variables: Sequence[jex.core.Var], values: Iterable[Any]
+    ) -> None:
+        self._vars = tuple(variables)
+        self._vals = tuple(values)
+        self._indices = {variable: index for index, variable in enumerate(self._vars)}
+
+    def __contains__(self, variable: jex.core.Var) -> bool:
+        return variable in self._indices
+
+    def __getitem__(self, variable: jex.core.Var) -> Any:
+        return self._vals[self._indices[variable]]
+
+    def get(self, variable: jex.core.Var) -> Any:
+        return self[variable]
+
+
+jax.tree_util.register_pytree_node(
+    _OrderedVarMap,
+    lambda mapping: (mapping._vals, mapping._vars),
+    _OrderedVarMap,
+)
+
+
+def _evaluate_tagged_jaxpr(
+    processed_jaxpr: ProcessedJaxpr,
+    primal_func_args: Sequence[Any],
+    aux: _OrderedVarMap | None = None,
+) -> tuple[
+    dict[jex.core.Var, Any],
+    tuple[LossFunctionInputs, ...],
+    tuple[LossFunctionInputs, ...],
+]:
+    """Evaluate up to the final loss tag, optionally perturbing layer variables.
+
+    Returns:
+        Variable values, loss parameter dependants, and all loss tag inputs.
+    """
+    env: dict[jex.core.Var, Any] = {}
+    read = partial(tgm.read_env, env)
+
+    def write(variables: list[jex.core.Var], values: list[Any]) -> None:
+        tgm.write_env(env, variables, values)
+        if aux is not None:
+            for variable in variables:
+                if not isinstance(variable, jex.core.Literal) and variable in aux:
+                    env[variable] = env[variable] + aux[variable]
+
+    write(processed_jaxpr.jaxpr.invars, jax.tree.leaves(primal_func_args))
+    write(processed_jaxpr.jaxpr.constvars, processed_jaxpr.consts)
+    dependants: list[LossFunctionInputs] = []
+    inputs_values: list[LossFunctionInputs] = []
+    for eqn in processed_jaxpr.jaxpr.eqns:
+        inputs = read(eqn.invars)
+        if isinstance(eqn.primitive, tags.LossTag):
+            inputs_values.append(tuple(inputs))
+            if aux is not None:
+                loss = tags.loss_eqn_construct_loss(eqn, *inputs)
+                dependants.append(loss.parameter_dependants)
+            if len(inputs_values) == len(processed_jaxpr.loss_tags):
+                break
+        else:
+            write(eqn.outvars, tgm.eval_jaxpr_eqn(eqn, inputs))
+    assert len(inputs_values) == len(processed_jaxpr.loss_tags)
+    return env, tuple(dependants), tuple(inputs_values)
+
+
+def patched_layer_tag_vjp(
+    processed_jaxpr: ProcessedJaxpr, primal_func_args: Sequence[Any]
+) -> LayerTagVjp:
+    """Compute layer primals and tangents with stable real-to-complex VJP tracing.
+
+    Adapted from kfac-jax 0.0.8's layer-tag VJP. Auxiliary variables retain their
+    first appearance order instead of inheriting process-specific heap order.
 
     Args:
-        processed_jaxpr: The :class:`~ProcessedJaxpr` representing the model
-            function. This must include at least one loss tag.
-        primal_func_args: The primals at which to evaluate the Hessian.
+        processed_jaxpr: The processed model Jaxpr, including at least one loss tag.
+        primal_func_args: Function arguments at which to evaluate the VJP.
 
     Returns:
         The computed ``losses`` and ``vjp_func`` pair.
     """
-    jax.vjp = vjp_rc_with_aux
-    try:
-        return _layer_tag_vjp(processed_jaxpr, primal_func_args)
-    finally:
-        jax.vjp = jax_vjp
+    layer_tag_invars = jax.tree.leaves(
+        [tag.invars for tag in processed_jaxpr.layer_tags]
+    )
+    layer_tag_invars = list(
+        dict.fromkeys(
+            variable
+            for variable in layer_tag_invars
+            if not isinstance(variable, jex.core.Literal)
+        )
+    )
+
+    def forward_aux(
+        aux: _OrderedVarMap,
+    ) -> tuple[tuple[LossFunctionInputs, ...], tuple[LossFunctionInputs, ...]]:
+        _, dependants, inputs = _evaluate_tagged_jaxpr(
+            processed_jaxpr, primal_func_args, aux
+        )
+        return dependants, inputs
+
+    env, _, _ = _evaluate_tagged_jaxpr(processed_jaxpr, primal_func_args)
+    layer_input_values = tuple(tgm.read_env(env, layer_tag_invars))
+    primals_dict = dict(zip(layer_tag_invars, layer_input_values, strict=True))
+    primals_dict.update(
+        zip(
+            processed_jaxpr.jaxpr.invars, jax.tree.leaves(primal_func_args), strict=True
+        )
+    )
+    aux_dict = _OrderedVarMap(
+        layer_tag_invars, jax.tree.map(jnp.zeros_like, layer_input_values)
+    )
+    _, aux_vjp, losses_inputs = vjp_rc_with_aux(forward_aux, aux_dict, has_aux=True)
+    losses = tuple(
+        tags.loss_eqn_construct_loss(tag, *inputs)
+        for tag, inputs in zip(processed_jaxpr.loss_tags, losses_inputs, strict=True)
+    )
+
+    def vjp_func(
+        tangents: tuple[LossFunctionInputs, ...],
+    ) -> tuple[LayerVjpData[jax.Array], ...]:
+        (tangents_dict,) = aux_vjp(tangents)
+        read_primals = partial(tgm.read_env, primals_dict)
+        read_tangents = partial(tgm.read_env, tangents_dict)
+        layers = []
+        for tag in processed_jaxpr.layer_tags:
+            variables = tags.layer_eqn_data(tag)
+            # Shared or literal inputs do not have valid layer-local tangents.
+            tangent_variables = tags.LayerData(
+                inputs=(), outputs=variables.outputs, params=variables.params
+            )
+            layers.append(
+                LayerVjpData(
+                    primals=jax.tree.map(
+                        lambda variable: read_primals([variable])[0], variables
+                    ),
+                    tangents=jax.tree.map(
+                        lambda variable: read_tangents([variable])[0], tangent_variables
+                    ),
+                )
+            )
+        return tuple(layers)
+
+    return losses, vjp_func
 
 
 def patch_block_diagonal_curvature(estimator: BlockDiagonalCurvature):

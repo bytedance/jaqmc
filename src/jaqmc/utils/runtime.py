@@ -12,6 +12,11 @@ from typing import Literal, Self
 import jax
 from jax._src import clusters
 
+from jaqmc.utils.compilation_cache import (
+    default_compilation_cache_dir,
+    default_compilation_cache_enabled,
+    set_compilation_cache_enabled,
+)
 from jaqmc.utils.config import configurable_dataclass
 
 logger = logging.LoggerAdapter(
@@ -92,6 +97,12 @@ class JaxConfig:
             ``"float32"`` when ``JAX_DEFAULT_MATMUL_PRECISION`` is unset so GPUs
             use full single-precision matmuls instead of TensorFloat-32 (TF32) on
             NVIDIA Ampere and newer architectures.
+        enable_compilation_cache: Whether to persist compiled executables across
+            runs. Defaults to the active JAX setting, normally true. False
+            disables JAX caching and all managed cache storage operations.
+        compilation_cache_dir: Persistent local path or fsspec URI. Defaults to
+            the active JAX cache directory, or ``<workflow.save_path>/jit_cache``
+            when unset. An explicit directory shares cache entries across runs.
     """
 
     enable_x64: bool = field(
@@ -112,6 +123,13 @@ class JaxConfig:
         )
     )
 
+    enable_compilation_cache: bool = field(
+        default_factory=default_compilation_cache_enabled
+    )
+    compilation_cache_dir: str | None = field(
+        default_factory=default_compilation_cache_dir
+    )
+
     def apply(self) -> None:
         """Apply JAX global configuration flags."""
         jax.config.update("jax_enable_x64", self.enable_x64)
@@ -122,6 +140,8 @@ class JaxConfig:
             jax.config.update(
                 "jax_default_matmul_precision", self.default_matmul_precision
             )
+
+        set_compilation_cache_enabled(self.enable_compilation_cache)
 
 
 @configurable_dataclass

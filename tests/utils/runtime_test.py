@@ -6,15 +6,23 @@ import os
 import subprocess
 import sys
 import textwrap
+from typing import TypedDict
 from unittest.mock import call
 
 from jaqmc.utils.runtime import DistributedConfig, JaxConfig
 from jaqmc.workflow.base import Workflow
 
 
+class RuntimeOutput(TypedDict):
+    dtype: str
+    warnings: list[str]
+    jax_values: dict[str, bool | str | None]
+    resolved_jax: dict[str, bool | str | None]
+
+
 def _run_cli_in_subprocess(
     cli_args: list[str], env_overrides: dict[str, str]
-) -> dict[str, object]:
+) -> RuntimeOutput:
     script = textwrap.dedent(
         """
         import json
@@ -30,7 +38,7 @@ def _run_cli_in_subprocess(
         @make_cli
         def check_workflow(configs, dotlist, dry_run=False):
             import jax
-            from jax import numpy as jnp
+            import jax.numpy as jnp
 
             workflow = Workflow.from_config(configs, dotlist)
             workflow.initialize_runtime(dry_run=dry_run)
@@ -49,6 +57,8 @@ def _run_cli_in_subprocess(
                     "debug_nans",
                     "disable_jit",
                     "default_matmul_precision",
+                    "enable_compilation_cache",
+                    "compilation_cache_dir",
                 )
             }
             result_holder["resolved_jax"] = config_to_dict(workflow.jax)
@@ -85,18 +95,25 @@ def test_jax_config_apply_updates_enable_x64_and_matmul_precision(mocker):
         call("jax_debug_nans", False),
         call("jax_disable_jit", False),
         call("jax_default_matmul_precision", "highest"),
+        call("jax_enable_compilation_cache", True),
     ]
 
 
-def test_cli_startup_preserves_jax_env_vars_and_allows_cli_overrides():
+def test_cli_startup_preserves_jax_env_vars_and_allows_cli_overrides(tmp_path):
     out = _run_cli_in_subprocess(
-        cli_args=["jax.debug_infs=false"],
+        cli_args=[
+            "jax.debug_infs=false",
+            "jax.enable_compilation_cache=true",
+            "jax.compilation_cache_dir=memory://cli",
+        ],
         env_overrides={
             "JAX_ENABLE_X64": "1",
             "JAX_DEBUG_INFS": "1",
             "JAX_DEBUG_NANS": "1",
             "JAX_DISABLE_JIT": "1",
             "JAX_DEFAULT_MATMUL_PRECISION": "highest",
+            "JAX_ENABLE_COMPILATION_CACHE": "0",
+            "JAX_COMPILATION_CACHE_DIR": str(tmp_path / "env-cache"),
         },
     )
 
@@ -106,17 +123,26 @@ def test_cli_startup_preserves_jax_env_vars_and_allows_cli_overrides():
         "debug_nans": True,
         "disable_jit": True,
         "default_matmul_precision": "highest",
+        "enable_compilation_cache": True,
+        "compilation_cache_dir": "memory://cli",
     }
     assert out["dtype"] == "float64"
     assert out["warnings"] == []
-    assert out["jax_values"] == expected
+    assert out["jax_values"] == {
+        **expected,
+        "compilation_cache_dir": str(tmp_path / "env-cache"),
+    }
     assert out["resolved_jax"] == expected
 
 
-def test_cli_startup_enables_x64_from_config_without_truncation_warning():
+def test_cli_startup_enables_x64_from_config_without_truncation_warning(tmp_path):
     out = _run_cli_in_subprocess(
         cli_args=["jax.enable_x64=true"],
-        env_overrides={"JAX_ENABLE_X64": "0"},
+        env_overrides={
+            "JAX_ENABLE_X64": "0",
+            "JAX_ENABLE_COMPILATION_CACHE": "0",
+            "JAX_COMPILATION_CACHE_DIR": str(tmp_path / "env-cache"),
+        },
     )
 
     assert out["dtype"] == "float64"
@@ -127,7 +153,10 @@ def test_cli_startup_enables_x64_from_config_without_truncation_warning():
         "debug_nans": False,
         "disable_jit": False,
         "default_matmul_precision": "float32",
+        "enable_compilation_cache": False,
+        "compilation_cache_dir": str(tmp_path / "env-cache"),
     }
+    assert out["resolved_jax"] == out["jax_values"]
 
 
 def test_distributed_config_auto_detects_slurm_and_allows_overrides(monkeypatch):

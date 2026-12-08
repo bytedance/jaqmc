@@ -19,6 +19,7 @@ from jaqmc.array_types import PRNGKey
 from jaqmc.data import BatchedData, Data
 from jaqmc.utils import parallel_jax
 from jaqmc.utils.citations import collect_citations, format_citation_summary
+from jaqmc.utils.compilation_cache import compilation_cache_scope
 from jaqmc.utils.config import (
     config_to_yaml,
     configurable_dataclass,
@@ -133,6 +134,15 @@ class Workflow:
         return UPath(save_path).resolve()
 
     @property
+    def compilation_cache_dir(self) -> UPath | None:
+        """The persistent JAX compilation cache directory, if enabled."""
+        if not self.jax.enable_compilation_cache:
+            return None
+        if self.jax.compilation_cache_dir:
+            return UPath(self.jax.compilation_cache_dir)
+        return self.save_path / "jit_cache"
+
+    @property
     def restore_path(self) -> UPath:
         """The canonical restore location, defaulting to the save path.
 
@@ -164,8 +174,12 @@ class Workflow:
     def __call__(self, dry_run: bool = False) -> Self:
         self.prepare(dry_run=dry_run)
         if not dry_run:
-            self.build_runtime()
-            self.run()
+            with compilation_cache_scope(
+                self.compilation_cache_dir,
+                enabled=self.jax.enable_compilation_cache,
+            ):
+                self.build_runtime()
+                self.run()
         return self
 
     def build_runtime(self) -> None:
