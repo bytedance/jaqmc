@@ -18,6 +18,7 @@ from jaqmc.app.molecule.wavefunction.psiformer import PsiformerWavefunction
 from jaqmc.data import BatchedData, Data
 from jaqmc.estimator.kinetic import EuclideanKinetic, LaplacianMode
 from jaqmc.utils import parallel_jax
+from tests.estimator.helpers import eval_single_walker
 
 
 @dataclass
@@ -258,9 +259,18 @@ def test_euclidean_kinetic_sparse_1d_matches_dense_forward_jacobian():
     )
 
 
+def _eval_kinetic(
+    estimator: EuclideanKinetic, params: Any, data: Data, key: jax.Array
+) -> jax.Array:
+    stats, _ = eval_single_walker(estimator, params, data, rngs=key)
+    return stats["energy:kinetic"]
+
+
 @pytest.mark.parametrize("orbitals_spin_split", [False, True])
-def test_forward_laplacian_ferminet_wavefunction_matches_scan(orbitals_spin_split):
-    """Compare sparse Forward Laplacian kinetic against scan on real FermiNet."""
+def test_forward_laplacian_ferminet_wavefunction_matches_dense_and_scan(
+    orbitals_spin_split,
+):
+    """Compare sparse Forward Laplacian kinetic against dense and scan on FermiNet."""
     pytest.importorskip("jax", minversion="0.7.1")
 
     key = jax.random.key(123)
@@ -274,73 +284,52 @@ def test_forward_laplacian_ferminet_wavefunction_matches_scan(orbitals_spin_spli
     )
     params = wf.init_params(data, key)
 
-    estimator_scan = EuclideanKinetic(
-        mode=LaplacianMode.scan,
-        f_log_psi=wf.logpsi,
-        data_field="electrons",
+    ke_scan = _eval_kinetic(
+        EuclideanKinetic(
+            mode=LaplacianMode.scan,
+            f_log_psi=wf.logpsi,
+            data_field="electrons",
+        ),
+        params,
+        data,
+        key,
     )
-    estimator_fwd_lap = EuclideanKinetic(
-        mode=LaplacianMode.forward_laplacian,
-        f_log_psi=wf.logpsi,
-        data_field="electrons",
+    ke_sparse = _eval_kinetic(
+        EuclideanKinetic(
+            mode=LaplacianMode.forward_laplacian,
+            f_log_psi=wf.logpsi,
+            data_field="electrons",
+            sparse=True,
+        ),
+        params,
+        data,
+        key,
     )
-    stats_scan, _ = estimator_scan.evaluate_single_walker(params, data, {}, None, key)
-    stats_fwd_lap, _ = estimator_fwd_lap.evaluate_single_walker(
-        params, data, {}, None, key
+    ke_dense = _eval_kinetic(
+        EuclideanKinetic(
+            mode=LaplacianMode.forward_laplacian,
+            f_log_psi=wf.logpsi,
+            data_field="electrons",
+            sparse=False,
+        ),
+        params,
+        data,
+        key,
     )
 
-    ke_scan = stats_scan["energy:kinetic"]
-    ke_fwd_lap = stats_fwd_lap["energy:kinetic"]
-    assert jnp.isfinite(ke_fwd_lap)
-    assert np.isclose(ke_fwd_lap, ke_scan, rtol=2e-5, atol=2e-5), (
+    assert jnp.isfinite(ke_sparse)
+    assert np.isclose(ke_sparse, ke_scan, rtol=2e-5, atol=2e-5), (
         f"orbitals_spin_split={orbitals_spin_split}: "
-        f"scan={ke_scan}, forward_laplacian={ke_fwd_lap}"
+        f"scan={ke_scan}, forward_laplacian={ke_sparse}"
     )
+    assert jnp.allclose(ke_sparse, ke_dense, rtol=2e-5, atol=2e-5)
 
 
 @pytest.mark.parametrize("orbitals_spin_split", [False, True])
-def test_euclidean_kinetic_sparse_ferminet_matches_dense_forward_jacobian(
+def test_forward_laplacian_psiformer_wavefunction_matches_dense_and_scan(
     orbitals_spin_split,
 ):
-    """Sparse-seeded FermiNet matches dense-Jacobian Forward Laplacian."""
-    pytest.importorskip("jax", minversion="0.7.1")
-
-    key = jax.random.key(501)
-    data = two_electron_molecule_data()
-    wf = FermiNetWavefunction(
-        nspins=(1, 1),
-        ndets=2,
-        hidden_dims_single=[8, 8],
-        hidden_dims_double=[4, 4],
-        orbitals_spin_split=orbitals_spin_split,
-    )
-    params = wf.init_params(data, key)
-
-    sparse_est = EuclideanKinetic(
-        mode=LaplacianMode.forward_laplacian,
-        f_log_psi=wf.logpsi,
-        data_field="electrons",
-        sparse=True,
-    )
-    dense_jac_est = EuclideanKinetic(
-        mode=LaplacianMode.forward_laplacian,
-        f_log_psi=wf.logpsi,
-        data_field="electrons",
-        sparse=False,
-    )
-    ke_sparse, _ = sparse_est.evaluate_single_walker(params, data, {}, None, key)
-    ke_dense_jac, _ = dense_jac_est.evaluate_single_walker(params, data, {}, None, key)
-    assert jnp.allclose(
-        ke_sparse["energy:kinetic"],
-        ke_dense_jac["energy:kinetic"],
-        rtol=2e-5,
-        atol=2e-5,
-    )
-
-
-@pytest.mark.parametrize("orbitals_spin_split", [False, True])
-def test_forward_laplacian_psiformer_wavefunction_matches_scan(orbitals_spin_split):
-    """Compare sparse Forward Laplacian kinetic against scan on real Psiformer."""
+    """Compare sparse Forward Laplacian kinetic against dense and scan on Psiformer."""
     pytest.importorskip("jax", minversion="0.7.1")
 
     key = jax.random.key(321)
@@ -356,85 +345,53 @@ def test_forward_laplacian_psiformer_wavefunction_matches_scan(orbitals_spin_spl
     )
     params = wf.init_params(data, key)
 
-    estimator_scan = EuclideanKinetic(
-        mode=LaplacianMode.scan,
-        f_log_psi=wf.logpsi,
-        data_field="electrons",
+    ke_scan = _eval_kinetic(
+        EuclideanKinetic(
+            mode=LaplacianMode.scan,
+            f_log_psi=wf.logpsi,
+            data_field="electrons",
+        ),
+        params,
+        data,
+        key,
     )
-    estimator_fwd_lap = EuclideanKinetic(
-        mode=LaplacianMode.forward_laplacian,
-        f_log_psi=wf.logpsi,
-        data_field="electrons",
+    ke_sparse = _eval_kinetic(
+        EuclideanKinetic(
+            mode=LaplacianMode.forward_laplacian,
+            f_log_psi=wf.logpsi,
+            data_field="electrons",
+            sparse=True,
+        ),
+        params,
+        data,
+        key,
     )
-    stats_scan, _ = estimator_scan.evaluate_single_walker(params, data, {}, None, key)
-    stats_fwd_lap, _ = estimator_fwd_lap.evaluate_single_walker(
-        params, data, {}, None, key
+    ke_dense = _eval_kinetic(
+        EuclideanKinetic(
+            mode=LaplacianMode.forward_laplacian,
+            f_log_psi=wf.logpsi,
+            data_field="electrons",
+            sparse=False,
+        ),
+        params,
+        data,
+        key,
     )
 
-    ke_scan = stats_scan["energy:kinetic"]
-    ke_fwd_lap = stats_fwd_lap["energy:kinetic"]
-    assert jnp.isfinite(ke_fwd_lap)
-    assert np.isclose(ke_fwd_lap, ke_scan, rtol=2e-5, atol=2e-5), (
+    assert jnp.isfinite(ke_sparse)
+    assert np.isclose(ke_sparse, ke_scan, rtol=2e-5, atol=2e-5), (
         f"orbitals_spin_split={orbitals_spin_split}: "
-        f"scan={ke_scan}, forward_laplacian={ke_fwd_lap}"
+        f"scan={ke_scan}, forward_laplacian={ke_sparse}"
     )
+    assert jnp.allclose(ke_sparse, ke_dense, rtol=2e-5, atol=2e-5)
 
 
-@pytest.mark.parametrize("orbitals_spin_split", [False, True])
-def test_euclidean_kinetic_sparse_psiformer_matches_dense_forward_jacobian(
-    orbitals_spin_split,
-):
-    """Sparse-seeded Psiformer matches dense-Jacobian Forward Laplacian."""
-    pytest.importorskip("jax", minversion="0.7.1")
-
-    key = jax.random.key(501)
-    data = two_electron_molecule_data()
-    wf = PsiformerWavefunction(
-        nspins=(1, 1),
-        ndets=2,
-        num_layers=1,
-        num_heads=2,
-        heads_dim=4,
-        mlp_hidden_dims=[8],
-        orbitals_spin_split=orbitals_spin_split,
-    )
-    params = wf.init_params(data, key)
-
-    sparse_est = EuclideanKinetic(
-        mode=LaplacianMode.forward_laplacian,
-        f_log_psi=wf.logpsi,
-        data_field="electrons",
-        sparse=True,
-    )
-    dense_jac_est = EuclideanKinetic(
-        mode=LaplacianMode.forward_laplacian,
-        f_log_psi=wf.logpsi,
-        data_field="electrons",
-        sparse=False,
-    )
-    ke_sparse, _ = sparse_est.evaluate_single_walker(params, data, {}, None, key)
-    ke_dense_jac, _ = dense_jac_est.evaluate_single_walker(params, data, {}, None, key)
-    assert jnp.allclose(
-        ke_sparse["energy:kinetic"],
-        ke_dense_jac["energy:kinetic"],
-        rtol=2e-5,
-        atol=2e-5,
-    )
-
-
-def test_forward_laplacian_lapnet_wavefunction_matches_scan():
-    """Compare restored LapNet Forward Laplacian kinetic against scan."""
+def test_forward_laplacian_lapnet_wavefunction_matches_dense_and_scan():
+    """Compare sparse Forward Laplacian kinetic against dense and scan on LapNet."""
     pytest.importorskip("jax", minversion="0.7.1")
 
     key = jax.random.key(321)
-    data = MoleculeData(
-        electrons=jnp.array(
-            [[0.7, -0.2, 0.3], [-0.4, 0.5, -0.6]],
-            dtype=jnp.float32,
-        ),
-        atoms=jnp.array([[0.0, 0.0, 0.0]], dtype=jnp.float32),
-        charges=jnp.array([2.0], dtype=jnp.float32),
-    )
+    data = two_electron_molecule_data()
     wf = LapNetWavefunction(
         nspins=(1, 1),
         ndets=2,
@@ -445,72 +402,44 @@ def test_forward_laplacian_lapnet_wavefunction_matches_scan():
     )
     params = wf.init_params(data, key)
 
-    estimator_scan = EuclideanKinetic(
-        mode=LaplacianMode.scan,
-        f_log_psi=wf.logpsi,
-        data_field="electrons",
-    )
-    estimator_fwd_lap = EuclideanKinetic(
-        mode=LaplacianMode.forward_laplacian,
-        f_log_psi=wf.logpsi,
-        data_field="electrons",
-    )
-    stats_scan, _ = estimator_scan.evaluate_single_walker(params, data, {}, None, key)
-    stats_fwd_lap, _ = estimator_fwd_lap.evaluate_single_walker(
-        params, data, {}, None, key
-    )
-
-    ke_scan = stats_scan["energy:kinetic"]
-    ke_fwd_lap = stats_fwd_lap["energy:kinetic"]
-    assert jnp.isfinite(ke_fwd_lap)
-    assert np.isclose(ke_fwd_lap, ke_scan, rtol=2e-5, atol=2e-5), (
-        f"scan={ke_scan}, forward_laplacian={ke_fwd_lap}"
-    )
-
-
-def test_euclidean_kinetic_sparse_lapnet_matches_dense_forward_jacobian():
-    """Sparse-seeded LapNet matches dense-Jacobian Forward Laplacian."""
-    pytest.importorskip("jax", minversion="0.7.1")
-
-    key = jax.random.key(777)
-    data = MoleculeData(
-        electrons=jnp.array(
-            [[0.1, -0.3, 0.2], [-0.5, 0.4, -0.7]],
-            dtype=jnp.float32,
+    ke_scan = _eval_kinetic(
+        EuclideanKinetic(
+            mode=LaplacianMode.scan,
+            f_log_psi=wf.logpsi,
+            data_field="electrons",
         ),
-        atoms=jnp.array([[0.0, 0.0, 0.0]], dtype=jnp.float32),
-        charges=jnp.array([2.0], dtype=jnp.float32),
+        params,
+        data,
+        key,
     )
-    wf = LapNetWavefunction(
-        nspins=(1, 1),
-        ndets=2,
-        num_layers=1,
-        num_heads=2,
-        heads_dim=8,
-        num_local_updates=1,
+    ke_sparse = _eval_kinetic(
+        EuclideanKinetic(
+            mode=LaplacianMode.forward_laplacian,
+            f_log_psi=wf.logpsi,
+            data_field="electrons",
+            sparse=True,
+        ),
+        params,
+        data,
+        key,
     )
-    params = wf.init_params(data, key)
+    ke_dense = _eval_kinetic(
+        EuclideanKinetic(
+            mode=LaplacianMode.forward_laplacian,
+            f_log_psi=wf.logpsi,
+            data_field="electrons",
+            sparse=False,
+        ),
+        params,
+        data,
+        key,
+    )
 
-    sparse_est = EuclideanKinetic(
-        mode=LaplacianMode.forward_laplacian,
-        f_log_psi=wf.logpsi,
-        data_field="electrons",
-        sparse=True,
+    assert jnp.isfinite(ke_sparse)
+    assert np.isclose(ke_sparse, ke_scan, rtol=2e-5, atol=2e-5), (
+        f"scan={ke_scan}, forward_laplacian={ke_sparse}"
     )
-    dense_jac_est = EuclideanKinetic(
-        mode=LaplacianMode.forward_laplacian,
-        f_log_psi=wf.logpsi,
-        data_field="electrons",
-        sparse=False,
-    )
-    ke_sparse, _ = sparse_est.evaluate_single_walker(params, data, {}, None, key)
-    ke_dense_jac, _ = dense_jac_est.evaluate_single_walker(params, data, {}, None, key)
-    assert jnp.allclose(
-        ke_sparse["energy:kinetic"],
-        ke_dense_jac["energy:kinetic"],
-        rtol=2e-5,
-        atol=2e-5,
-    )
+    assert jnp.allclose(ke_sparse, ke_dense, rtol=2e-5, atol=2e-5)
 
 
 def test_forward_laplacian_vs_scan_molecule_workflow(tmp_path):

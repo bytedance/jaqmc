@@ -140,8 +140,9 @@ class TestOneRDMSmoke:
         key = jax.random.key(42)
         all_step_stats: list[dict] = []
 
-        for step in range(n_steps):
-            key, sample_key, eval_key = jax.random.split(key, 3)
+        @jax.jit
+        def eval_step(step_key):
+            sample_key, eval_key = jax.random.split(step_key)
             electrons = _sample(sample_key, n_walkers, nelec)
             eval_keys = jax.random.split(eval_key, n_walkers)
             walker_stats, _ = jax.vmap(
@@ -151,8 +152,11 @@ class TestOneRDMSmoke:
                 in_axes=(0, 0),
             )(electrons, eval_keys)
             # Compute mean manually (reduce needs shard_map context for pmean)
-            step_stats = jax.tree.map(lambda x: jnp.nanmean(x, axis=0), walker_stats)
-            all_step_stats.append(step_stats)
+            return jax.tree.map(lambda x: jnp.nanmean(x, axis=0), walker_stats)
+
+        for _ in range(n_steps):
+            key, step_key = jax.random.split(key)
+            all_step_stats.append(eval_step(step_key))
 
         batched_stats = jax.tree.map(lambda *xs: jnp.stack(xs), *all_step_stats)
         final = estimator.finalize_stats(batched_stats, None)

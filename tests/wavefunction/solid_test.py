@@ -1,7 +1,7 @@
 # Copyright (c) 2025-2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Any
+from typing import Any, cast
 
 import jax
 import jax.numpy as jnp
@@ -36,10 +36,12 @@ class TestSolidModules:
             sym_type=SymmetryType.minimal,
         )
 
-        variables = features_layer.init(self.key, self.electrons, self.atoms)
-        embedding: dict[str, Any] = features_layer.apply(
-            variables, self.electrons, self.atoms
-        )  # type: ignore[assignment]
+        @jax.jit
+        def run(key, electrons, atoms):
+            variables = features_layer.init(key, electrons, atoms)
+            return features_layer.apply(variables, electrons, atoms)
+
+        embedding: dict[str, Any] = run(self.key, self.electrons, self.atoms)
 
         # Check AE features shape
         # AE features are reshaped to (nelec, natom * feature_dim)
@@ -91,17 +93,19 @@ class TestSolidModules:
             distance_type=distance_type,
             sym_type=SymmetryType.minimal,
         )
-        feat_vars = features_layer.init(self.key, self.electrons, self.atoms)
-        embedding: dict[str, Any] = features_layer.apply(
-            feat_vars, self.electrons, self.atoms
-        )  # type: ignore[assignment]
 
-        variables = envelope_layer.init(
-            self.key, embedding["ae_vec"], embedding["r_ae"]
-        )
-        envelope_val: jax.Array = envelope_layer.apply(  # type: ignore[assignment]
-            variables, embedding["ae_vec"], embedding["r_ae"]
-        )
+        @jax.jit
+        def run(key, electrons, atoms):
+            feat_vars = features_layer.init(key, electrons, atoms)
+            embedding = cast(
+                dict[str, Any], features_layer.apply(feat_vars, electrons, atoms)
+            )
+            variables = envelope_layer.init(key, embedding["ae_vec"], embedding["r_ae"])
+            return envelope_layer.apply(
+                variables, embedding["ae_vec"], embedding["r_ae"]
+            )
+
+        envelope_val: jax.Array = run(self.key, self.electrons, self.atoms)
 
         # Expected shape: (ndets, nelec, norbital)
         assert envelope_val.shape == (NDETS, NELEC, NELEC)
@@ -119,17 +123,20 @@ class TestSolidModules:
             sym_type=SymmetryType.minimal,
         )
 
-        variables = features_layer.init(self.key, self.electrons, self.atoms)
-        embedding_orig: dict[str, Any] = features_layer.apply(
-            variables, self.electrons, self.atoms
-        )  # type: ignore[assignment]
-
-        # Shift all electrons by a lattice vector
         lattice_vector = LATTICE[0]  # [10, 0, 0]
         shifted = self.electrons + lattice_vector
-        embedding_shifted: dict[str, Any] = features_layer.apply(
-            variables, shifted, self.atoms
-        )  # type: ignore[assignment]
+
+        @jax.jit
+        def run(key, electrons, shifted_electrons, atoms):
+            variables = features_layer.init(key, electrons, atoms)
+            return (
+                features_layer.apply(variables, electrons, atoms),
+                features_layer.apply(variables, shifted_electrons, atoms),
+            )
+
+        embedding_orig, embedding_shifted = run(
+            self.key, self.electrons, shifted, self.atoms
+        )
 
         for key in ("ae_features", "ee_features", "r_ae"):
             assert jnp.allclose(
@@ -151,22 +158,26 @@ class TestSolidModules:
             primitive_lattice=PRIMITIVE_LATTICE,
             distance_type=DistanceType.nu,
         )
-        feat_vars = features_layer.init(self.key, self.electrons, self.atoms)
 
-        embedding: dict[str, Any] = features_layer.apply(
-            feat_vars, self.electrons, self.atoms
-        )  # type: ignore[assignment]
-        env_vars = envelope_layer.init(self.key, embedding["ae_vec"], embedding["r_ae"])
-
-        def loss_fn(electrons):
-            emb: dict[str, Any] = features_layer.apply(feat_vars, electrons, self.atoms)  # type: ignore[assignment]
-            val: jax.Array = envelope_layer.apply(  # type: ignore[assignment]
-                env_vars, emb["ae_vec"], emb["r_ae"]
+        @jax.jit
+        def run(key, electrons, atoms):
+            feat_vars = features_layer.init(key, electrons, atoms)
+            embedding = cast(
+                dict[str, Any], features_layer.apply(feat_vars, electrons, atoms)
             )
-            return jnp.sum(val**2)
+            env_vars = envelope_layer.init(key, embedding["ae_vec"], embedding["r_ae"])
 
-        grad_fn = jax.grad(loss_fn)
-        grads = grad_fn(self.electrons)
+            def loss_fn(elec):
+                emb = cast(dict[str, Any], features_layer.apply(feat_vars, elec, atoms))
+                val = cast(
+                    jax.Array,
+                    envelope_layer.apply(env_vars, emb["ae_vec"], emb["r_ae"]),
+                )
+                return jnp.sum(val**2)
+
+            return jax.grad(loss_fn)(electrons)
+
+        grads = run(self.key, self.electrons, self.atoms)
 
         assert grads.shape == self.electrons.shape
         assert jnp.all(jnp.isfinite(grads))

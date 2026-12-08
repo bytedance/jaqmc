@@ -18,6 +18,7 @@ from jaqmc.app.molecule.wavefunction.ferminet import FermiNetWavefunction
 from jaqmc.app.molecule.wavefunction.lapnet import LapNetWavefunction
 from jaqmc.app.molecule.wavefunction.psiformer import PsiformerWavefunction
 from jaqmc.utils.atomic import PretrainLossEstimator, make_pretrain_loss
+from tests.estimator.helpers import eval_single_walker
 
 TEST_KEY = jax.random.key(42)
 
@@ -47,9 +48,21 @@ def make_wavefunction(wf_type: str, nspins: tuple[int, int], ndets: int):
         ValueError: If wf_type is unknown.
     """
     if wf_type == "ferminet":
-        return FermiNetWavefunction(nspins=nspins, ndets=ndets)
+        return FermiNetWavefunction(
+            nspins=nspins,
+            ndets=ndets,
+            hidden_dims_single=[8],
+            hidden_dims_double=[4],
+        )
     elif wf_type == "psiformer":
-        return PsiformerWavefunction(nspins=nspins, ndets=ndets)
+        return PsiformerWavefunction(
+            nspins=nspins,
+            ndets=ndets,
+            num_layers=1,
+            num_heads=2,
+            heads_dim=8,
+            mlp_hidden_dims=[8],
+        )
     elif wf_type == "lapnet":
         return LapNetWavefunction(
             nspins=nspins,
@@ -57,6 +70,7 @@ def make_wavefunction(wf_type: str, nspins: tuple[int, int], ndets: int):
             num_layers=1,
             num_heads=2,
             heads_dim=8,
+            num_local_updates=1,
         )
     raise ValueError(f"Unknown wavefunction type: {wf_type}")
 
@@ -73,7 +87,7 @@ class TestPretrainOrbitalShape:
         data = make_test_data(nspins)
         params = wf.init_params(data, TEST_KEY)
 
-        orbitals = wf.orbitals(params, data)
+        orbitals = jax.jit(wf.orbitals)(params, data)
         assert orbitals.shape == (ndets, n_electrons, n_electrons)
 
     @pytest.mark.parametrize("wf_type", ["ferminet", "psiformer", "lapnet"])
@@ -101,9 +115,7 @@ class TestPretrainOrbitalShape:
         )
         loss_estimator.init(data, TEST_KEY)
         assert isinstance(loss_estimator, PretrainLossEstimator)
-        stats, _ = loss_estimator.evaluate_single_walker(
-            params, data, {}, None, TEST_KEY
-        )
+        stats, _ = eval_single_walker(loss_estimator, params, data, rngs=TEST_KEY)
 
         assert jnp.isfinite(stats["aux:loss:pretrain"])
         assert stats["aux:loss:pretrain"] > 0, (

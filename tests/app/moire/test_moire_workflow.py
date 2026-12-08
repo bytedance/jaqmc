@@ -73,7 +73,7 @@ def test_total_energy_sums_only_enabled_energy_components(tmp_path: Path):
     params = workflow.wf.init_params(batched_data.unbatched_example(), rng)
     est_pipeline = workflow.evaluation_stage.estimators
     state = est_pipeline.init(batched_data, rng)
-    step_stats, _ = est_pipeline.evaluate(params, batched_data, state, rng)
+    step_stats, _ = jax.jit(est_pipeline.evaluate)(params, batched_data, state, rng)
 
     assert "energy:moire_potential" not in step_stats
     assert "energy:soc" not in step_stats

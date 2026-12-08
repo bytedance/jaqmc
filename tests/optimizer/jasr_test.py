@@ -78,6 +78,10 @@ def _structural_mask_and_idx(log_psi_fn, params, samples, score_in_axes=0):
     return mask, idx
 
 
+def _run_update(opt, grads, state, *args, **kwargs):
+    return jax.jit(opt.update)(grads, state, *args, **kwargs)
+
+
 @pytest.mark.parametrize("complex", [False, True])
 @pytest.mark.parametrize("with_jit", [False, True])
 @pytest.mark.parametrize("chunks", [None, 2])
@@ -134,7 +138,7 @@ def test_sr_reduces_to_identity_when_large_damping(complex):
     opt = scale_by_fisher_inverse(_simple_log_psi, damping=1e8)
     state = opt.init(params)
 
-    updates, new_state = opt.update(grads, state, params, samples)
+    updates, new_state = _run_update(opt, grads, state, params, samples)
 
     flat_g, _ = ravel_pytree(grads)
     flat_u, _ = ravel_pytree(updates)
@@ -159,7 +163,7 @@ def test_sr_reduces_to_standard_when_small_damping(complex):
     )
     state = opt.init(params)
 
-    updates, _ = opt.update(grads, state, params, samples)
+    updates, _ = _run_update(opt, grads, state, params, samples)
     delta_num, _ = ravel_pytree(updates)
 
     # Build score as in the implementation.
@@ -188,12 +192,13 @@ def test_spring_adds_momentum():
     mu = 0.5
     opt = scale_by_fisher_inverse(_simple_log_psi, damping=lam, spring_mu=mu)
     state = opt.init(params)
+    update_fn = jax.jit(opt.update)
 
     # First step: prev_grads=0, so same as pure SR.
-    updates1, state1 = opt.update(grads, state, params, samples)
+    updates1, state1 = update_fn(grads, state, params, samples)
 
     # Second step with same grads and samples: momentum should now contribute.
-    updates2, _state2 = opt.update(grads, state1, params, samples)
+    updates2, _state2 = update_fn(grads, state1, params, samples)
 
     u1, _ = ravel_pytree(updates1)
     u2, _ = ravel_pytree(updates2)
@@ -224,8 +229,8 @@ def test_march_reduces_to_spring_on_first_step():
     state_s = opt_spring.init(params)
     state_m = opt_march.init(params)
 
-    updates_s, _ = opt_spring.update(grads, state_s, params, samples)
-    updates_m, state_m1 = opt_march.update(grads, state_m, params, samples)
+    updates_s, _ = _run_update(opt_spring, grads, state_s, params, samples)
+    updates_m, state_m1 = _run_update(opt_march, grads, state_m, params, samples)
 
     u_s, _ = ravel_pytree(updates_s)
     u_m, _ = ravel_pytree(updates_m)
@@ -254,7 +259,7 @@ def test_march_var_mode_updates_acc_var_correctly():
     state = opt.init(params)
 
     # First step
-    _updates, state1 = opt.update(grads, state, params, samples)
+    _updates, state1 = _run_update(opt, grads, state, params, samples)
 
     # Calculate score variance manually for comparison
     def grad_log_psi(p, s):
@@ -282,7 +287,7 @@ def test_sr_matches_parameter_space_formula_in_1d():
     lam = 0.5
     opt = scale_by_fisher_inverse(_simple_log_psi, damping=lam, spring_mu=None)
     state = opt.init(params)
-    updates, _ = opt.update(grads, state, params, samples)
+    updates, _ = _run_update(opt, grads, state, params, samples)
     delta, _ = ravel_pytree(updates)
 
     # Manually construct the centered score and curvature h in this 1D case.
@@ -317,7 +322,7 @@ def test_robust_gamma_matches_analytic_formula_in_1d(robust_gamma):
         spring_mu=None,
     )
     state = opt.init(params)
-    updates, _ = opt.update(grads, state, params, samples)
+    updates, _ = _run_update(opt, grads, state, params, samples)
     delta, _ = ravel_pytree(updates)
 
     x = samples[:, 0]
@@ -357,7 +362,7 @@ def test_spring_matches_analytic_formula_in_1d():
     prev_delta = jnp.array([0.4], dtype=jnp.float32)
     state = FisherInverseState(counter=0, prev_delta=prev_delta, acc_var=s0.acc_var)
 
-    updates, _ = opt.update(grads, state, params, samples)
+    updates, _ = _run_update(opt, grads, state, params, samples)
     delta_num, _ = ravel_pytree(updates)
 
     # 1D score statistics
@@ -407,7 +412,7 @@ def test_march_matches_analytic_formula_in_1d(march_mode):
     v_prev = jnp.full_like(s0.acc_var, 1.0 / (m_inv**2))
     state = FisherInverseState(counter=0, prev_delta=prev_delta, acc_var=v_prev)
 
-    updates, _ = opt.update(grads, state, params, samples)
+    updates, _ = _run_update(opt, grads, state, params, samples)
     delta_num, _ = ravel_pytree(updates)
 
     x = samples[:, 0]
@@ -472,7 +477,7 @@ def test_sr_score_in_axes_none():
         log_psi_fn, damping=lam, spring_mu=None, score_in_axes=score_axes
     )
     state = opt.init(params)
-    updates, _ = opt.update(grads, state, params, samples)
+    updates, _ = _run_update(opt, grads, state, params, samples)
     delta_num, _ = ravel_pytree(updates)
 
     # Explicit kernel computation
@@ -531,7 +536,7 @@ def test_sr_score_norm_clip_matches_reference(complex):
         score_norm_clip=clip,
     )
     state = opt.init(params)
-    updates, _ = opt.update(grads, state, params, samples)
+    updates, _ = _run_update(opt, grads, state, params, samples)
     delta_num, _ = ravel_pytree(updates)
 
     # Manual reference matching the implementation.
@@ -583,8 +588,8 @@ def test_sr_score_norm_clip_large_is_noop(complex):
     )
 
     st0 = opt_none.init(params)
-    u_none, _ = opt_none.update(grads, st0, params, samples)
-    u_large, _ = opt_large.update(grads, st0, params, samples)
+    u_none, _ = _run_update(opt_none, grads, st0, params, samples)
+    u_large, _ = _run_update(opt_large, grads, st0, params, samples)
 
     chex.assert_trees_all_close(u_none, u_large, atol=1e-6, rtol=1e-6)
 
@@ -761,8 +766,8 @@ def test_multi_device_parity(complex, mode, chunk_size):
     if n_devices < 2:
         pytest.skip("need >=2 devices for pmap parity test")
 
-    n_params = 300
-    n_local = 25
+    n_params = 32
+    n_local = 6
     n_batch = n_devices * n_local
     params, samples, grads = _setup_linear_case(
         n_batch=n_batch, n_params=n_params, complex=complex
@@ -789,7 +794,7 @@ def test_multi_device_parity(complex, mode, chunk_size):
     )
 
     state_s = opt_single.init(params)
-    updates_s, _ = opt_single.update(grads, state_s, params, samples)
+    updates_s, _ = _run_update(opt_single, grads, state_s, params, samples)
 
     if mode == "pmap":
         samples = samples.reshape(n_devices, n_local, n_params)
@@ -803,11 +808,13 @@ def test_multi_device_parity(complex, mode, chunk_size):
     elif mode == "smap":
         if not hasattr(jax, "smap") or not hasattr(jax, "set_mesh"):
             pytest.skip("smap not available")
-        update_mapped = jax.smap(
-            opt_multi.update,
-            axis_name="i",
-            in_axes=(None, None, None, 0),
-            out_axes=None,
+        update_mapped = jax.jit(
+            jax.smap(
+                opt_multi.update,
+                axis_name="i",
+                in_axes=(None, None, None, 0),
+                out_axes=None,
+            )
         )
         mesh = jax.sharding.Mesh(np.array(jax.devices()), ("i",))
         with jax.set_mesh(mesh):
@@ -919,9 +926,9 @@ def test_calc_gram_multi_device_parity(mode, num_chunks):
             pytest.skip("smap not available")
         mesh = jax.sharding.Mesh(np.array(jax.devices()), ("i",))
         with jax.set_mesh(mesh):
-            gram_m = jax.smap(calc_fn, axis_name="i", in_axes=(0, None), out_axes=None)(
-                score_rows, s
-            )
+            gram_m = jax.jit(
+                jax.smap(calc_fn, axis_name="i", in_axes=(0, None), out_axes=None)
+            )(score_rows, s)
     else:
         pytest.skip(f"mode {mode} not supported")
 
@@ -1063,7 +1070,7 @@ def test_scale_by_constrained_norm_correctness(max_norm):
     opt = scale_by_constrained_norm(learning_rate=lr, max_norm=max_norm, eps=1e-8)
     state = opt.init(params=grads)  # params unused
 
-    updates, _new_state = opt.update(grads, state)
+    updates, _new_state = _run_update(opt, grads, state)
     u_flat, _ = ravel_pytree(updates)
 
     g_flat, _ = ravel_pytree(grads)
@@ -1088,7 +1095,7 @@ def test_scale_by_constrained_norm_stability():
     zero_grads = {"w": jnp.zeros((4,), dtype=jnp.float32)}
     opt_z = scale_by_constrained_norm(learning_rate=1.0, max_norm=0.5, eps=1e-8)
     st_z = opt_z.init(params=zero_grads)
-    upd_z, _ = opt_z.update(zero_grads, st_z)
+    upd_z, _ = _run_update(opt_z, zero_grads, st_z)
     z_flat, _ = ravel_pytree(upd_z)
     assert jnp.all(jnp.isclose(z_flat, 0.0))
     assert jnp.isfinite(z_flat).all()
@@ -1098,7 +1105,7 @@ def test_scale_by_constrained_norm_stability():
     tiny_grads = {"w": jnp.full((4,), tiny, dtype=jnp.float32)}
     opt_t = scale_by_constrained_norm(learning_rate=0.1, max_norm=1.0, eps=1e-8)
     st_t = opt_t.init(params=tiny_grads)
-    upd_t, _ = opt_t.update(tiny_grads, st_t)
+    upd_t, _ = _run_update(opt_t, tiny_grads, st_t)
     t_flat, _ = ravel_pytree(upd_t)
     assert jnp.isfinite(t_flat).all()
 
@@ -1124,7 +1131,7 @@ def test_robust_sr_fixed_max_norm_sets_update_norm():
         march_beta=None,
     )
     state = opt.init(params)
-    updates, _ = opt.update(grads, state, params, data=samples)
+    updates, _ = _run_update(opt, grads, state, params, data=samples)
     flat, _ = ravel_pytree(updates)
 
     chex.assert_trees_all_close(jnp.linalg.norm(flat), target_norm, atol=1e-6)

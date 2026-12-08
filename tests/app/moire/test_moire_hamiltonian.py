@@ -32,24 +32,28 @@ def test_compute_operator_ratio_matches_multilayer_determinant_oracle():
     base_orbitals = jnp.einsum("il,ldij->dij", chi, phi)
     operator_orbitals = jnp.einsum("il,ailm,mdij->adij", chi, operators, phi)
 
-    actual = compute_operator_ratio(base_orbitals, operator_orbitals)
-    psi = jnp.sum(jax.vmap(jnp.linalg.det)(base_orbitals))
-    expected = []
-    for transformed in operator_orbitals:
-        per_electron = []
-        for electron_idx in range(nelec):
-            numerator = sum(
-                jnp.linalg.det(
-                    base_orbitals[det_idx]
-                    .at[electron_idx]
-                    .set(transformed[det_idx, electron_idx])
+    @jax.jit
+    def run():
+        actual = compute_operator_ratio(base_orbitals, operator_orbitals)
+        psi = jnp.sum(jax.vmap(jnp.linalg.det)(base_orbitals))
+        expected = []
+        for transformed in operator_orbitals:
+            per_electron = []
+            for electron_idx in range(nelec):
+                numerator = sum(
+                    jnp.linalg.det(
+                        base_orbitals[det_idx]
+                        .at[electron_idx]
+                        .set(transformed[det_idx, electron_idx])
+                    )
+                    for det_idx in range(ndets)
                 )
-                for det_idx in range(ndets)
-            )
-            per_electron.append(numerator / psi)
-        expected.append(jnp.stack(per_electron))
+                per_electron.append(numerator / psi)
+            expected.append(jnp.stack(per_electron))
+        return actual, jnp.stack(expected)
 
-    np.testing.assert_allclose(actual, jnp.stack(expected), rtol=1e-6, atol=1e-6)
+    actual, expected = run()
+    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
 
 
 def test_compute_operator_derivative_ratio_matches_direct_autodiff_oracle():
@@ -89,38 +93,42 @@ def test_compute_operator_derivative_ratio_matches_direct_autodiff_oracle():
         )
         return base, transformed
 
-    actual = compute_operator_derivative_ratio(
-        {}, data, operator_orbitals_fn=operator_orbitals_fn
-    )
-    base_orbitals, _ = operator_orbitals_fn({}, data)
-    psi = jnp.sum(jax.vmap(jnp.linalg.det)(base_orbitals))
-    expected = []
-    for operator_idx in range(noperators):
-        per_electron = []
-        for electron_idx in range(nelec):
+    @jax.jit
+    def run():
+        actual = compute_operator_derivative_ratio(
+            {}, data, operator_orbitals_fn=operator_orbitals_fn
+        )
+        base_orbitals, _ = operator_orbitals_fn({}, data)
+        psi = jnp.sum(jax.vmap(jnp.linalg.det)(base_orbitals))
+        expected = []
+        for operator_idx in range(noperators):
+            per_electron = []
+            for electron_idx in range(nelec):
 
-            def numerator(spatial_flat):
-                walker_data = data.merge(
-                    {"positions": spatial_flat.reshape(nelec, ndim)}
+                def numerator(spatial_flat):
+                    walker_data = data.merge(
+                        {"positions": spatial_flat.reshape(nelec, ndim)}
+                    )
+                    base, transformed = operator_orbitals_fn({}, walker_data)
+                    exchanged = jnp.stack(
+                        [
+                            base[det_idx]
+                            .at[electron_idx]
+                            .set(transformed[operator_idx, det_idx, electron_idx])
+                            for det_idx in range(ndets)
+                        ]
+                    )
+                    return jnp.sum(jax.vmap(jnp.linalg.det)(exchanged))
+
+                derivative = jax.jacfwd(numerator)(positions.reshape(-1)).reshape(
+                    nelec, ndim
                 )
-                base, transformed = operator_orbitals_fn({}, walker_data)
-                exchanged = jnp.stack(
-                    [
-                        base[det_idx]
-                        .at[electron_idx]
-                        .set(transformed[operator_idx, det_idx, electron_idx])
-                        for det_idx in range(ndets)
-                    ]
-                )
-                return jnp.sum(jax.vmap(jnp.linalg.det)(exchanged))
+                per_electron.append(derivative[electron_idx] / psi)
+            expected.append(jnp.stack(per_electron))
+        return actual, jnp.stack(expected)
 
-            derivative = jax.jacfwd(numerator)(positions.reshape(-1)).reshape(
-                nelec, ndim
-            )
-            per_electron.append(derivative[electron_idx] / psi)
-        expected.append(jnp.stack(per_electron))
-
-    np.testing.assert_allclose(actual, jnp.stack(expected), rtol=1e-6, atol=1e-6)
+    actual, expected = run()
+    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
 
 
 def test_moire_potential_matches_pauli_decomposition_for_both_physical_spins():
@@ -152,40 +160,44 @@ def test_moire_potential_matches_pauli_decomposition_for_both_physical_spins():
         phi1_rad=0.31,
         omega1_mev=-0.4,
     )
-    stats, _ = estimator.evaluate_single_walker({}, data, {}, None, jax.random.key(1))
 
-    layer_phi, chi, phi0 = layer_components({}, data)
-    pauli = jnp.asarray(
-        [
-            [[0.0, 1.0], [1.0, 0.0]],
-            [[0.0, -1j], [1j, 0.0]],
-            [[1.0, 0.0], [0.0, -1.0]],
-        ]
-    )
-    pauli_orbitals = jnp.einsum("il,alm,mdij->adij", chi, pauli, layer_phi)
-    spin_ratio = compute_operator_ratio(phi0, pauli_orbitals)
-    # This full-matrix integration check covers the layer-potential algebra and
-    # Pauli/tunneling contraction.
-    reciprocal = _moire_first_shell_vectors(lattice)
-    projection = data.positions @ reciprocal[0:5:2].T
-    v_bottom = -1.4 * jnp.sum(jnp.cos(projection + 0.31), axis=-1)
-    v_top = -1.4 * jnp.sum(jnp.cos(projection - 0.31), axis=-1)
-    tunnel = -0.4 * (
-        1.0
-        + jnp.exp(1j * (data.positions @ reciprocal[1]))
-        + jnp.exp(1j * (data.positions @ reciprocal[2]))
-    )
-    eta = jnp.asarray([1.0, -1.0])
-    expected = jnp.sum(
-        (v_bottom + v_top) / 2.0
-        + tunnel.real * spin_ratio[0]
-        - eta * tunnel.imag * spin_ratio[1]
-        + (v_bottom - v_top) / 2.0 * spin_ratio[2]
-    )
+    @jax.jit
+    def run():
+        stats, _ = estimator.evaluate_single_walker(
+            {}, data, {}, None, jax.random.key(1)
+        )
+        layer_phi, chi, phi0 = layer_components({}, data)
+        pauli = jnp.asarray(
+            [
+                [[0.0, 1.0], [1.0, 0.0]],
+                [[0.0, -1j], [1j, 0.0]],
+                [[1.0, 0.0], [0.0, -1.0]],
+            ]
+        )
+        pauli_orbitals = jnp.einsum("il,alm,mdij->adij", chi, pauli, layer_phi)
+        spin_ratio = compute_operator_ratio(phi0, pauli_orbitals)
+        # This full-matrix integration check covers the layer-potential algebra and
+        # Pauli/tunneling contraction.
+        reciprocal = _moire_first_shell_vectors(lattice)
+        projection = data.positions @ reciprocal[0:5:2].T
+        v_bottom = -1.4 * jnp.sum(jnp.cos(projection + 0.31), axis=-1)
+        v_top = -1.4 * jnp.sum(jnp.cos(projection - 0.31), axis=-1)
+        tunnel = -0.4 * (
+            1.0
+            + jnp.exp(1j * (data.positions @ reciprocal[1]))
+            + jnp.exp(1j * (data.positions @ reciprocal[2]))
+        )
+        eta = jnp.asarray([1.0, -1.0])
+        expected = jnp.sum(
+            (v_bottom + v_top) / 2.0
+            + tunnel.real * spin_ratio[0]
+            - eta * tunnel.imag * spin_ratio[1]
+            + (v_bottom - v_top) / 2.0 * spin_ratio[2]
+        )
+        return stats["energy:moire_potential"], expected
 
-    np.testing.assert_allclose(
-        stats["energy:moire_potential"], expected, rtol=1e-6, atol=1e-6
-    )
+    actual, expected = run()
+    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
 
 
 def test_moire_soc_matches_k_sum_and_difference_formula():
@@ -220,58 +232,64 @@ def test_moire_soc_matches_k_sum_and_difference_formula():
         primitive_lattice=lattice,
         nspins=(1, 1),
     )
-    stats, _ = estimator.evaluate_single_walker({}, data, {}, None, jax.random.key(2))
 
-    def amplitude(spatial_flat):
-        walker_data = data.merge({"positions": spatial_flat.reshape(2, 2)})
-        _, _, phi0 = layer_components({}, walker_data)
-        return jnp.sum(jax.vmap(jnp.linalg.det)(phi0))
-
-    spatial_flat = positions.reshape(-1)
-    psi = amplitude(spatial_flat)
-    drift = jax.jacfwd(amplitude)(spatial_flat).reshape(2, 2) / psi
-    sigma_z = jnp.asarray([[1.0, 0.0], [0.0, -1.0]])
-    phi, chi, phi0 = layer_components({}, data)
-    z_orbitals = jnp.einsum("il,lm,mdij->dij", chi, sigma_z, phi)
-    z_ratio = compute_operator_ratio(phi0, z_orbitals)
-    spin_drift_entries: list[jnp.ndarray] = []
-    for electron_idx in range(2):
-
-        def spin_numerator(flat):
-            walker_data = data.merge({"positions": flat.reshape(2, 2)})
-            phi, chi, phi0 = layer_components({}, walker_data)
-            transformed = jnp.einsum("il,lm,mdij->dij", chi, sigma_z, phi)
-            exchanged = jnp.stack(
-                [
-                    phi0[det_idx]
-                    .at[electron_idx]
-                    .set(transformed[det_idx, electron_idx])
-                    for det_idx in range(2)
-                ]
-            )
-            return jnp.sum(jax.vmap(jnp.linalg.det)(exchanged))
-
-        derivative = jax.jacfwd(spin_numerator)(spatial_flat).reshape(2, 2)
-        spin_drift_entries.append(derivative[electron_idx] / psi)
-    spin_drift = jnp.stack(spin_drift_entries)
-
-    k_plus, k_minus = _moire_valley_momenta(lattice)
-    eta = jnp.asarray([1.0, -1.0])[:, None]
-    drift_energy = 0.5j * jnp.sum(
-        eta
-        * (
-            drift * (k_plus + k_minus)[None, :]
-            + spin_drift * (k_plus - k_minus)[None, :]
+    @jax.jit
+    def run():
+        stats, _ = estimator.evaluate_single_walker(
+            {}, data, {}, None, jax.random.key(2)
         )
-    )
-    q_sum = jnp.sum(k_plus**2) + jnp.sum(k_minus**2)
-    q_diff = jnp.sum(k_plus**2) - jnp.sum(k_minus**2)
-    assert not np.isclose(q_diff, 0.0)
-    # Unlike the drift, Q has no physical-spin eta factor.
-    q_energy = jnp.sum(q_sum / 4.0 + q_diff / 4.0 * z_ratio)
-    expected = drift_energy + q_energy
 
-    np.testing.assert_allclose(stats["energy:soc"], expected, rtol=1e-6, atol=1e-6)
+        def amplitude(spatial_flat):
+            walker_data = data.merge({"positions": spatial_flat.reshape(2, 2)})
+            _, _, phi0 = layer_components({}, walker_data)
+            return jnp.sum(jax.vmap(jnp.linalg.det)(phi0))
+
+        spatial_flat = positions.reshape(-1)
+        psi = amplitude(spatial_flat)
+        drift = jax.jacfwd(amplitude)(spatial_flat).reshape(2, 2) / psi
+        sigma_z = jnp.asarray([[1.0, 0.0], [0.0, -1.0]])
+        phi, chi, phi0 = layer_components({}, data)
+        z_orbitals = jnp.einsum("il,lm,mdij->dij", chi, sigma_z, phi)
+        z_ratio = compute_operator_ratio(phi0, z_orbitals)
+        spin_drift_entries: list[jnp.ndarray] = []
+        for electron_idx in range(2):
+
+            def spin_numerator(flat):
+                walker_data = data.merge({"positions": flat.reshape(2, 2)})
+                phi, chi, phi0 = layer_components({}, walker_data)
+                transformed = jnp.einsum("il,lm,mdij->dij", chi, sigma_z, phi)
+                exchanged = jnp.stack(
+                    [
+                        phi0[det_idx]
+                        .at[electron_idx]
+                        .set(transformed[det_idx, electron_idx])
+                        for det_idx in range(2)
+                    ]
+                )
+                return jnp.sum(jax.vmap(jnp.linalg.det)(exchanged))
+
+            derivative = jax.jacfwd(spin_numerator)(spatial_flat).reshape(2, 2)
+            spin_drift_entries.append(derivative[electron_idx] / psi)
+        spin_drift = jnp.stack(spin_drift_entries)
+
+        k_plus, k_minus = _moire_valley_momenta(lattice)
+        eta = jnp.asarray([1.0, -1.0])[:, None]
+        drift_energy = 0.5j * jnp.sum(
+            eta
+            * (
+                drift * (k_plus + k_minus)[None, :]
+                + spin_drift * (k_plus - k_minus)[None, :]
+            )
+        )
+        q_sum = jnp.sum(k_plus**2) + jnp.sum(k_minus**2)
+        q_diff = jnp.sum(k_plus**2) - jnp.sum(k_minus**2)
+        # Unlike the drift, Q has no physical-spin eta factor.
+        q_energy = jnp.sum(q_sum / 4.0 + q_diff / 4.0 * z_ratio)
+        return stats["energy:soc"], drift_energy + q_energy, q_diff
+
+    actual, expected, q_diff = run()
+    assert not np.isclose(q_diff, 0.0)
+    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
 
 
 @pytest.mark.parametrize("estimator_cls", [MoirePotential, MoireSOC])

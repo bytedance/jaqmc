@@ -69,7 +69,13 @@ def test_workflow_configures_consumer_wavefunction_precisions(tmp_path: Path) ->
             "workflow": {"save_path": str(tmp_path)},
             "system": {"atoms": [{"symbol": "Li", "coords": [0, 0, 0]}], "s_z": 0.5},
             "pretrain": {"run": {"iterations": 0}},
-            "wf": {"module": "jaqmc.app.molecule.wavefunction.lapnet"},
+            "wf": {
+                "module": "jaqmc.app.molecule.wavefunction.lapnet",
+                "ndets": 1,
+                "num_layers": 1,
+                "num_heads": 2,
+                "heads_dim": 4,
+            },
         },
         [
             "wf.precision=fp16_jac",

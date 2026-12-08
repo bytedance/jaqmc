@@ -3,6 +3,8 @@
 
 """Tests for the Haldane-sphere angular-momentum estimator."""
 
+from functools import cache
+
 import jax
 import numpy as np
 import pytest
@@ -17,6 +19,19 @@ from jaqmc.estimator.angular_momentum import (
 )
 from jaqmc.estimator.loss_grad import LossGrad
 from jaqmc.utils.func_transform import transform_maybe_complex
+
+
+@cache
+def _eigenstate_evaluator(nelec: int, pair_power: int, u_power: int):
+    def log_psi(params, u, v, *, precision: str | None = None):
+        del params, precision
+        pair = u[:, None] * v[None, :] - v[:, None] * u[None, :]
+        upper = jnp.triu(jnp.ones((nelec, nelec), dtype=bool), k=1)
+        value = pair_power * jnp.sum(jnp.log(jnp.where(upper, pair, 1.0)))
+        return value + u_power * jnp.sum(jnp.log(u))
+
+    estimator = SphericalAngularMomentum(f_log_psi_from_spinor=log_psi)
+    return jax.jit(estimator.evaluate_single_walker)
 
 
 def _mock_all_gather_identity(monkeypatch):
@@ -60,23 +75,9 @@ def test_eigenstates_are_stable_near_chart_boundaries(
     if first_theta is not None:
         electrons = electrons.at[0, 0].set(first_theta)
 
-    def log_psi(params, u, v, *, precision: str | None = None):
-        del params, precision
-        pair = u[:, None] * v[None, :] - v[:, None] * u[None, :]
-        upper = jnp.triu(jnp.ones((nelec, nelec), dtype=bool), k=1)
-        value = pair_power * jnp.sum(jnp.log(jnp.where(upper, pair, 1.0)))
-        return value + u_power * jnp.sum(jnp.log(u))
-
     lz = nelec * u_power / 2
-    estimator = SphericalAngularMomentum(
-        f_log_psi_from_spinor=log_psi,
-    )
-    stats, _ = estimator.evaluate_single_walker(
-        params={},
-        data=HallData(electrons=electrons),
-        prev_walker_stats={},
-        state=None,
-        rngs=jax.random.key(0),
+    stats, _ = _eigenstate_evaluator(nelec, pair_power, u_power)(
+        {}, HallData(electrons=electrons), {}, None, jax.random.key(0)
     )
     atol = 1e-8 if x64_mode else 1e-4
 
@@ -140,12 +141,33 @@ def test_spherical_angular_momentum_penalty_emissions(monkeypatch):
     estimator.init(HallData(electrons=walkers[0]), rng)
 
     batched_data = BatchedData(HallData(electrons=walkers), ["electrons"])
-    stats, _ = estimator.evaluate_batch_walkers(params, batched_data, {}, None, rng)
+    loss_grad = LossGrad(clip_method="none", f_log_psi=log_psi)
 
-    reduced = estimator.reduce(stats)
-    ref_grad_logpsi = jax.vmap(
-        transform_maybe_complex(log_psi, jax.grad), in_axes=(None, 0)
-    )(params, HallData(electrons=walkers))
+    @jax.jit
+    def run(p, d, k):
+        s, _ = estimator.evaluate_batch_walkers(p, d, {}, None, k)
+        red = estimator.reduce(s)
+        ref_g = jax.vmap(transform_maybe_complex(log_psi, jax.grad), in_axes=(None, 0))(
+            p, d.data
+        )
+        per_key_reduced = {}
+        for weight_key in weights:
+            grad_walkers, _ = loss_grad.evaluate_batch_walkers(
+                p,
+                d,
+                {
+                    f"aux:loss:{weight_key}": s[f"aux:loss:{weight_key}"],
+                    f"aux:dloss_dlogpsi:{weight_key}": s[
+                        f"aux:dloss_dlogpsi:{weight_key}"
+                    ],
+                },
+                None,
+                k,
+            )
+            per_key_reduced[weight_key] = loss_grad.reduce(grad_walkers)
+        return s, red, ref_g, per_key_reduced
+
+    stats, reduced, ref_grad_logpsi, per_key_reduced = run(params, batched_data, rng)
 
     for key, w in weights.items():
         local_c = stats[key]
@@ -155,18 +177,7 @@ def test_spherical_angular_momentum_penalty_emissions(monkeypatch):
             jnp.mean(stats[f"aux:loss:{key}"]), w * jnp.mean(local_c.real)
         )
 
-        loss_grad = LossGrad(clip_method="none", f_log_psi=log_psi)
-        grad_walkers, _ = loss_grad.evaluate_batch_walkers(
-            params,
-            batched_data,
-            {
-                f"aux:loss:{key}": stats[f"aux:loss:{key}"],
-                f"aux:dloss_dlogpsi:{key}": stats[f"aux:dloss_dlogpsi:{key}"],
-            },
-            None,
-            rng,
-        )
-        term_reduced = loss_grad.reduce(grad_walkers)
+        term_reduced = per_key_reduced[key]
         np.testing.assert_allclose(
             term_reduced[f"loss:{key}"], w * jnp.mean(local_c.real)
         )

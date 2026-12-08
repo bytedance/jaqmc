@@ -17,19 +17,22 @@ from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from jaqmc.laplacian import LapTuple, forward_laplacian, make_laplacian_input
 
 
 def assert_allclose(actual, expected, rtol=1e-5, atol=1e-10):
     """Assert arrays share shape and are numerically close."""
-    assert jnp.shape(actual) == jnp.shape(expected), (
-        f"Shape mismatch:\n  actual:   {jnp.shape(actual)}\n"
-        f"  expected: {jnp.shape(expected)}"
+    actual_np = np.asarray(actual)
+    expected_np = np.asarray(expected)
+    assert actual_np.shape == expected_np.shape, (
+        f"Shape mismatch:\n  actual:   {actual_np.shape}\n"
+        f"  expected: {expected_np.shape}"
     )
-    assert jnp.allclose(actual, expected, rtol=rtol, atol=atol), (
-        f"Not close:\n  actual:   {actual}\n  expected: {expected}\n"
-        f"  max diff: {jnp.max(jnp.abs(actual - expected))}"
+    assert np.allclose(actual_np, expected_np, rtol=rtol, atol=atol), (
+        f"Not close:\n  actual:   {actual_np}\n  expected: {expected_np}\n"
+        f"  max diff: {np.max(np.abs(actual_np - expected_np))}"
     )
 
 
@@ -63,66 +66,40 @@ def brute_force_oracle(
         assert arg.dense_jacobian.shape[0] == basis_size
 
     primals = tuple(arg.x if isinstance(arg, LapTuple) else arg for arg in oracle_args)
-    expected_x = expected_fn(*primals)
+    tracked_indices = [
+        i for i, arg in enumerate(oracle_args) if isinstance(arg, LapTuple)
+    ]
+    tracked_primals = tuple(primals[i] for i in tracked_indices)
+    jacobian_tangents = tuple(oracle_args[i].dense_jacobian for i in tracked_indices)
+    laplacian_tangents = tuple(oracle_args[i].laplacian for i in tracked_indices)
 
-    y, jvp_fn = jax.linearize(expected_fn, *primals)
+    def tracked_fn(*t_primals):
+        full_args = list(primals)
+        for i, val in zip(tracked_indices, t_primals, strict=True):
+            full_args[i] = val
+        return expected_fn(*full_args)
 
-    jacobian_tangents = []
-    laplacian_tangents = []
-    flat_jacobian_blocks = []
+    expected_x, linear_laplacian = jax.jvp(
+        tracked_fn, tracked_primals, laplacian_tangents
+    )
 
-    for arg, primal in zip(oracle_args, primals, strict=True):
-        if isinstance(arg, LapTuple):
-            dense_jacobian = arg.dense_jacobian
-            jacobian_tangents.append(dense_jacobian)
-            laplacian_tangents.append(arg.laplacian)
-            flat_jacobian_blocks.append(dense_jacobian.reshape(basis_size, -1).T)
-        else:
-            zero_jacobian = jnp.zeros(
-                (basis_size, *primal.shape),
-                dtype=primal.dtype,
-            )
-            jacobian_tangents.append(zero_jacobian)
-            laplacian_tangents.append(jnp.zeros_like(primal))
-            flat_jacobian_blocks.append(zero_jacobian.reshape(basis_size, -1).T)
-
-    expected_jacobian = jax.vmap(jvp_fn)(*jacobian_tangents)
-
-    linear_laplacian = jvp_fn(*laplacian_tangents)
-
-    flat_primals, unravel_primals = jax.flatten_util.ravel_pytree(primals)
-    flat_y, unravel_output = jax.flatten_util.ravel_pytree(y)
-
-    def flat_fn(flat):
-        unflattened_primals = unravel_primals(flat)
-        return jax.flatten_util.ravel_pytree(expected_fn(*unflattened_primals))[0]
-
-    if jnp.iscomplexobj(flat_primals):
-        if not jnp.iscomplexobj(flat_y):
-            raise TypeError(
-                "brute_force_oracle does not support real-valued outputs "
-                "with complex-valued inputs; use a packed-real oracle or "
-                "explicit contract assertions instead."
-            )
-        hessian = jax.hessian(flat_fn, holomorphic=True)(flat_primals)
-    elif jnp.iscomplexobj(flat_y):
-        hessian = jax.hessian(lambda flat: jnp.real(flat_fn(flat)))(flat_primals) + (
-            1j * jax.hessian(lambda flat: jnp.imag(flat_fn(flat)))(flat_primals)
+    if any(
+        jnp.iscomplexobj(leaf) for leaf in jax.tree.leaves(tracked_primals)
+    ) and not all(jnp.iscomplexobj(leaf) for leaf in jax.tree.leaves(expected_x)):
+        raise TypeError(
+            "brute_force_oracle does not support real-valued outputs "
+            "with complex-valued inputs; use a packed-real oracle or "
+            "explicit contract assertions instead."
         )
-    else:
-        hessian = jax.hessian(flat_fn)(flat_primals)
-    flat_input_jacobian = jnp.concatenate(flat_jacobian_blocks, axis=0).astype(
-        hessian.dtype
-    )
 
-    flat_hessian_laplacian = jnp.einsum(
-        "oij,ik,jk->o",
-        hessian,
-        flat_input_jacobian,
-        flat_input_jacobian,
-    )
-    hessian_laplacian = unravel_output(flat_hessian_laplacian)
+    def directional_derivs(*tangents):
+        def first_deriv(*p):
+            return jax.jvp(tracked_fn, p, tangents)[1]
 
+        return jax.jvp(first_deriv, tracked_primals, tangents)
+
+    expected_jacobian, second_derivs = jax.vmap(directional_derivs)(*jacobian_tangents)
+    hessian_laplacian = jax.tree.map(lambda d: jnp.sum(d, axis=0), second_derivs)
     expected_laplacian = jax.tree.map(operator.add, linear_laplacian, hessian_laplacian)
     return LapTuple(expected_x, expected_jacobian, expected_laplacian)
 
@@ -134,12 +111,22 @@ def check_sparse_jacobian(
     actual_result: LapTuple | None = None,
     rtol=1e-5,
     atol=1e-10,
+    jit: bool = False,
 ) -> LapTuple:
     """Run ``forward_laplacian``, assert sparse Jacobian type, and oracle-check."""
     if actual_result is None:
+        if jit:
+            actual_result, expected = jax.jit(
+                lambda *a: (forward_laplacian(fn)(*a), brute_force_oracle(fn, *a))
+            )(*args)
+            assert isinstance(actual_result.jacobian, expected_jacobian)
+            assert_laptuple_allclose(actual_result, expected, rtol=rtol, atol=atol)
+            return actual_result
         actual_result = forward_laplacian(fn)(*args)
     assert isinstance(actual_result.jacobian, expected_jacobian)
-    check_with_brute_force(fn, *args, actual_result=actual_result, rtol=rtol, atol=atol)
+    check_with_brute_force(
+        fn, *args, actual_result=actual_result, rtol=rtol, atol=atol, jit=jit
+    )
     return actual_result
 
 
@@ -150,6 +137,7 @@ def check_with_brute_force(
     actual_result: LapTuple | None = None,
     rtol=1e-5,
     atol=1e-10,
+    jit: bool = False,
 ):
     """Check ``forward_laplacian(fn)(*args)`` against the dense chain rule.
 
@@ -158,7 +146,10 @@ def check_with_brute_force(
     already a ``LapTuple``, remaining plain arrays are constants.
 
     When ``actual_result`` is provided, compare that precomputed result against
-    the oracle instead of rerunning ``forward_laplacian``.
+    the oracle instead of rerunning ``forward_laplacian``. Pass ``jit=True``
+    for large multi-op functions (such as neural wavefunctions) where fusing
+    the forward-Laplacian and oracle graphs into one XLA compilation avoids
+    per-primitive overhead.
 
     Current limitations (use direct assertions instead):
     - nested PyTree container inputs with selectively seeded leaves
@@ -166,6 +157,20 @@ def check_with_brute_force(
     - batched ``vmap`` / ``shard_map`` layouts that only expose ``.laplacian``
     """
     if actual_result is None:
+        if jit:
+            actual_result, expected = jax.jit(
+                lambda *a: (
+                    forward_laplacian(fn)(*a),
+                    brute_force_oracle(fn, *a, expected_fn=expected_fn),
+                )
+            )(*args)
+            assert_laptuple_allclose(actual_result, expected, rtol=rtol, atol=atol)
+            return
         actual_result = forward_laplacian(fn)(*args)
-    expected = brute_force_oracle(fn, *args, expected_fn=expected_fn)
+    if jit:
+        expected = jax.jit(
+            lambda *a: brute_force_oracle(fn, *a, expected_fn=expected_fn)
+        )(*args)
+    else:
+        expected = brute_force_oracle(fn, *args, expected_fn=expected_fn)
     assert_laptuple_allclose(actual_result, expected, rtol=rtol, atol=atol)

@@ -38,6 +38,7 @@ from jaqmc.estimator.ph import PHEnergy
 from jaqmc.geometry.pbc import build_distance_fn
 from jaqmc.utils.atomic import PP_PH, core_electrons_by_pp
 from jaqmc.utils.atomic.elements import from_symbol
+from tests.estimator.helpers import eval_single_walker
 
 
 def _gaussian_logpsi(scale: float):
@@ -88,7 +89,7 @@ def _modern_total_ph_energy(
         kinetic_backend=kinetic_backend,
     )
     ph.init(data, jax.random.key(0))
-    ph_stats, _ = ph.evaluate_single_walker({}, data, {}, None, jax.random.key(1))
+    ph_stats, _ = eval_single_walker(ph, {}, data, rngs=jax.random.key(1))
     return _potential_energy(data) + ph_stats["energy:kinetic"] + ph_stats["energy:ph"]
 
 
@@ -128,7 +129,7 @@ def test_ph_local_channel_is_bounded_near_nucleus():
     )
     ph.init(data, jax.random.key(0))
 
-    stats, _ = ph.evaluate_single_walker({}, data, {}, None, jax.random.key(0))
+    stats, _ = eval_single_walker(ph, {}, data, rngs=jax.random.key(0))
     bundled_local = float(stats["energy:ph"]) + float(_potential_energy(data))
 
     assert abs(bundled_local) < 50.0
@@ -259,19 +260,6 @@ def test_ph_derivative_matches_operator_definition_for_one_electron_constant_l2(
         eye = jnp.eye(3, dtype=x.dtype)
         return eye + 2.0 * l2_const * (r * eye - jnp.outer(rel, rel) / r)
 
-    grad_logpsi = jax.grad(logpsi_of_x)(electron)
-    hess_logpsi = jax.hessian(logpsi_of_x)(electron)
-    d = diffusion_tensor_at(electron)
-    d_jac = jax.jacfwd(diffusion_tensor_at)(electron)
-    # (div d)_j = partial_i d_{ij} = sum over i where input axis equals first axis.
-    div_d = jnp.einsum("iji->j", d_jac)
-    # -0.5 div(d grad psi) / psi = -0.5 (d:H + (div d) . g + g^T d g).
-    expected = -0.5 * (
-        jnp.einsum("ij,ji->", d, hess_logpsi)
-        + jnp.dot(div_d, grad_logpsi)
-        + jnp.einsum("i,ij,j->", grad_logpsi, d, grad_logpsi)
-    )
-
     data = _make_simple_ph_data(electron, ph_atom)
     ph = PHEnergy(
         f_log_psi=_gaussian_logpsi(alpha),
@@ -287,9 +275,27 @@ def test_ph_derivative_matches_operator_definition_for_one_electron_constant_l2(
     ph._l2_tables = jnp.full_like(ph._l2_tables, l2_const)
     ph._loc_tables = jnp.zeros_like(ph._loc_tables)
 
-    stats, _ = ph.evaluate_single_walker({}, data, {}, None, jax.random.key(0))
+    @jax.jit
+    def run(e, d_data):
+        grad_logpsi = jax.grad(logpsi_of_x)(e)
+        hess_logpsi = jax.hessian(logpsi_of_x)(e)
+        d = diffusion_tensor_at(e)
+        d_jac = jax.jacfwd(diffusion_tensor_at)(e)
+        # (div d)_j = partial_i d_{ij} = sum over i where input axis equals first axis.
+        div_d = jnp.einsum("iji->j", d_jac)
+        # -0.5 div(d grad psi) / psi = -0.5 (d:H + (div d) . g + g^T d g).
+        expected_val = -0.5 * (
+            jnp.einsum("ij,ji->", d, hess_logpsi)
+            + jnp.dot(div_d, grad_logpsi)
+            + jnp.einsum("i,ij,j->", grad_logpsi, d, grad_logpsi)
+        )
+        stats_val, _ = ph.evaluate_single_walker(
+            {}, d_data, {}, None, jax.random.key(0)
+        )
+        return stats_val["energy:kinetic"], expected_val
 
-    np.testing.assert_allclose(stats["energy:kinetic"], expected, rtol=1e-5, atol=1e-6)
+    actual, expected = run(electron, data)
+    np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-6)
 
 
 @pytest.mark.parametrize("kinetic_backend", ["standard", "forward_laplacian"])
@@ -321,7 +327,7 @@ def test_ph_derivative_propagates_nan_on_non_positive_definite_mass_matrix(
     # produces a non-PD assembly.
     ph._l2_tables = jnp.full_like(ph._l2_tables, -10.0)
 
-    stats, _ = ph.evaluate_single_walker({}, data, {}, None, jax.random.key(0))
+    stats, _ = eval_single_walker(ph, {}, data, rngs=jax.random.key(0))
 
     assert bool(jnp.isnan(stats["energy:kinetic"]))
 
@@ -395,11 +401,14 @@ def test_ph_pbc_minimum_image_and_complex_wavefunction_parity():
     ph_pbc_std.init(data_wrapped, key)
     ph_obc.init(data_unwrapped, key)
 
-    stats_pbc_fl, _ = ph_pbc_fl.evaluate_single_walker({}, data_wrapped, {}, None, key)
-    stats_pbc_std, _ = ph_pbc_std.evaluate_single_walker(
-        {}, data_wrapped, {}, None, key
-    )
-    stats_obc, _ = ph_obc.evaluate_single_walker({}, data_unwrapped, {}, None, key)
+    @jax.jit
+    def run(wrapped, unwrapped):
+        pbc_fl, _ = ph_pbc_fl.evaluate_single_walker({}, wrapped, {}, None, key)
+        pbc_std, _ = ph_pbc_std.evaluate_single_walker({}, wrapped, {}, None, key)
+        obc, _ = ph_obc.evaluate_single_walker({}, unwrapped, {}, None, key)
+        return pbc_fl, pbc_std, obc
+
+    stats_pbc_fl, stats_pbc_std, stats_obc = run(data_wrapped, data_unwrapped)
 
     assert jnp.iscomplexobj(stats_pbc_fl["energy:kinetic"])
     np.testing.assert_allclose(

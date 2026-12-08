@@ -127,7 +127,7 @@ def test_factorized_projection_registration():
     electrons = jnp.asarray([[0.4, -1.0], [1.2, 0.3], [2.2, 2.0]])
     data = HallData(electrons=electrons)
     batch = HallData(electrons=jnp.stack([electrons, electrons + 0.01]))
-    params = wf.init_params(data, jax.random.key(0))
+    params = jax.jit(wf.init_params)(data, jax.random.key(0))
 
     def apply_logpsi(p, batched_data):
         return jax.vmap(wf.logpsi, in_axes=(None, 0))(p, batched_data)
@@ -174,7 +174,9 @@ def test_factorized_readout_curvature_update_is_finite():
             [[0.45, -0.9], [1.1, 0.4], [2.1, 1.9]],
         ]
     )
-    params = wf.init_params(HallData(electrons=electrons[0]), jax.random.key(0))
+    params = jax.jit(wf.init_params)(
+        HallData(electrons=electrons[0]), jax.random.key(0)
+    )
 
     def value_func(p, batch):
         logpsi = jax.vmap(lambda coords: wf.logpsi(p, HallData(electrons=coords)))(
@@ -198,9 +200,11 @@ def test_factorized_readout_curvature_update_is_finite():
 
     rng = jax.random.key(1)
     state = precon.init((params, electrons), rng)
-    state = precon.maybe_update_estimator_curvature(
-        state, (params, electrons), rng, sync=False
-    )
+    state = jax.jit(
+        lambda s, p, e, k: precon.maybe_update_estimator_curvature(
+            s, (p, e), k, sync=False
+        )
+    )(state, params, electrons, rng)
     snapshots = _snapshot_preconditioner_factors(precon, state)
     assert snapshots
     for snapshot in snapshots.values():
@@ -249,6 +253,8 @@ def test_constant_full_dressing_matrix_uses_generic_blocks():
     wf = MHPO(
         backbone="psiformer",
         num_layers=1,
+        num_heads=2,
+        heads_dim=4,
         dressing=DressingConfig(
             type="full",
             degree=2,
@@ -264,7 +270,7 @@ def test_constant_full_dressing_matrix_uses_generic_blocks():
         radius=float(jnp.sqrt(8.0)),
     )
     walker = HallData(electrons=jnp.ones((8, 2)))
-    params = wf.init_params(walker, jax.random.key(0))
+    params = jax.jit(wf.init_params)(walker, jax.random.key(0))
     batch = HallData(electrons=jnp.stack([walker.electrons, walker.electrons + 0.1]))
 
     def apply_logpsi(p, data):
@@ -408,7 +414,7 @@ def test_ferminet_registration_smoke(x64_mode):
         ),
         ["electrons"],
     )
-    params = wf.init_params(
+    params = jax.jit(wf.init_params)(
         MoleculeData(
             walker.electrons.astype(jnp.float32),
             walker.atoms,
@@ -472,7 +478,7 @@ def test_lapnet_registration_smoke(x64_mode):
         ),
         ["electrons"],
     )
-    params = wf.init_params(walker, jax.random.key(0))
+    params = jax.jit(wf.init_params)(walker, jax.random.key(0))
     assert_params_f32(params)
 
     def apply_logpsi(p, batched_data):

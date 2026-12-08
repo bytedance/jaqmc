@@ -89,18 +89,22 @@ def test_twist_phase_is_applied_to_phase_modes(phase_mode):
     wf_twist = MoireWavefunction(**{**kwargs, "twist": twist})
     data = _make_data(seed=7)
 
-    params = wf_0.init_params(data, jax.random.key(6))
+    @jax.jit
+    def run(d, key):
+        params = wf_0.init_params(d, key)
+        orbital_0 = wf_0.orbitals(params, d)
+        orbital_twist = wf_twist.orbitals(params, d)
+        if phase_mode == "singlephase":
+            expected = orbital_0 * _twist_row_phase(d.positions, twist, lattice)
+        else:
+            translations = kwargs["translation_vectors"]
+            shifted_positions = d.positions[None, ...] - translations[:, None, :]
+            phases = _twist_row_phase(shifted_positions, twist, lattice)
+            by_translation = orbital_0.reshape(translations.shape[0], -1, 4, 4)
+            expected = (by_translation * phases).reshape(orbital_0.shape)
+        return orbital_twist, expected
 
-    orbital_0 = wf_0.orbitals(params, data)
-    orbital_twist = wf_twist.orbitals(params, data)
-    if phase_mode == "singlephase":
-        expected = orbital_0 * _twist_row_phase(data.positions, twist, lattice)
-    else:
-        translations = kwargs["translation_vectors"]
-        shifted_positions = data.positions[None, ...] - translations[:, None, :]
-        phases = _twist_row_phase(shifted_positions, twist, lattice)
-        by_translation = orbital_0.reshape(translations.shape[0], -1, 4, 4)
-        expected = (by_translation * phases).reshape(orbital_0.shape)
+    orbital_twist, expected = run(data, jax.random.key(6))
     np.testing.assert_allclose(
         np.asarray(orbital_twist), np.asarray(expected), atol=1e-5
     )
@@ -160,17 +164,20 @@ def test_multiphase_rejects_missing_runtime_dependency(dependency):
 def test_nlayers_amplitude_matches_symmetric_phases(nlayers, exponents):
     wf = MoireWavefunction(**{**_wavefunction_kwargs(), "nlayers": nlayers})
     data = _make_data()
-    params = wf.init_params(data, jax.random.key(20 + nlayers))
 
-    layer_orbitals, _, _ = wf.layer_components(params, data)
+    @jax.jit
+    def run(d, key):
+        params = wf.init_params(d, key)
+        layer_orbitals, _, _ = wf.layer_components(params, d)
+        return wf.orbitals(params, d), layer_orbitals
+
+    orbitals, layer_orbitals = run(data, jax.random.key(20 + nlayers))
     expected = sum(
         phi * np.exp(1j * m * np.asarray(data.spin_coords))[None, :, None]
-        for phi, m in zip(layer_orbitals, exponents)
+        for phi, m in zip(np.asarray(layer_orbitals), exponents)
     )
 
-    np.testing.assert_allclose(
-        np.asarray(wf.orbitals(params, data)), np.asarray(expected), atol=1e-6
-    )
+    np.testing.assert_allclose(np.asarray(orbitals), expected, atol=1e-6)
 
 
 def test_non_symmetric_supercell_kpts_fold_to_supercell_gamma():

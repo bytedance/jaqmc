@@ -1,6 +1,7 @@
 # Copyright (c) 2025-2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -62,10 +63,10 @@ def get_ewald_energy(lattice, atom_coords, atom_charges, S, electron_coords):
     all_charges = jnp.concatenate([electron_charges, supercell_charges], axis=0)
 
     # Initialize Ewald Sum
-    ewald_solver = EwaldSum(supercell_lattice)
+    ewald_solver = EwaldSum(supercell_lattice, ewald_gmax=25)
 
     # Compute energy
-    etot = ewald_solver.energy(all_coords, all_charges)
+    etot = jax.jit(ewald_solver.energy)(all_coords, all_charges)
 
     return etot.item()
 
@@ -166,10 +167,11 @@ def test_ewald_sum_2d_is_finite_and_translation_invariant():
     lattice = jnp.asarray([[1.0, 1.0], [-1.0, 1.0]])
     coords = jnp.asarray([[0.0, 0.0], [1.0, 0.0]])
     charges = jnp.asarray([1.0, -1.0])
-    ewald = EwaldSum2D(lattice)
+    ewald = EwaldSum2D(lattice, ewald_gmax=25)
 
-    energy = ewald.energy(coords, charges)
-    shifted_energy = ewald.energy(coords + lattice[0], charges)
+    energy, shifted_energy = jax.jit(
+        lambda c, q: (ewald.energy(c, q), ewald.energy(c + lattice[0], q))
+    )(coords, charges)
 
     assert abs(energy + nacl_2d_answer) < 1e-4
     np.testing.assert_allclose(shifted_energy, energy, rtol=1e-6, atol=1e-6)
@@ -183,12 +185,10 @@ def test_ewald_sum_2d_neutral_energy_ignores_orientation():
     ewald = EwaldSum2D(lattice, ewald_gmax=20)
     reversed_ewald = EwaldSum2D(lattice[::-1], ewald_gmax=20)
 
-    np.testing.assert_allclose(
-        reversed_ewald.energy(coords, charges),
-        ewald.energy(coords, charges),
-        rtol=1e-6,
-        atol=1e-6,
-    )
+    rev_energy, ref_energy = jax.jit(
+        lambda c, q: (reversed_ewald.energy(c, q), ewald.energy(c, q))
+    )(coords, charges)
+    np.testing.assert_allclose(rev_energy, ref_energy, rtol=1e-6, atol=1e-6)
 
 
 def test_ewald_sum_2d_charged_background_ignores_orientation():
@@ -200,12 +200,10 @@ def test_ewald_sum_2d_charged_background_ignores_orientation():
     reversed_ewald = EwaldSum2D(lattice[::-1], ewald_gmax=20)
 
     assert not jnp.isclose(jnp.sum(charges), 0.0)
-    np.testing.assert_allclose(
-        reversed_ewald.energy(coords, charges),
-        ewald.energy(coords, charges),
-        rtol=1e-6,
-        atol=1e-6,
-    )
+    rev_energy, ref_energy = jax.jit(
+        lambda c, q: (reversed_ewald.energy(c, q), ewald.energy(c, q))
+    )(coords, charges)
+    np.testing.assert_allclose(rev_energy, ref_energy, rtol=1e-6, atol=1e-6)
 
 
 @pytest.mark.parametrize(
@@ -226,7 +224,7 @@ def test_simple_cubic_charge_with_uniform_background():
     lattice = jnp.eye(3)
     electron = jnp.array([[0.137, 0.271, 0.419]])
 
-    energy = EwaldSum(lattice).energy(electron, jnp.array([-1.0]))
+    energy = EwaldSum(lattice, ewald_gmax=25).energy(electron, jnp.array([-1.0]))
 
     # A point charge plus its uniform neutralizing background has energy
     # -2.837297479 / (2 L) in a simple-cubic cell of side L.

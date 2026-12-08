@@ -38,6 +38,15 @@ def pytest_addoption(parser):
 
 
 def pytest_configure(config):
+    xla_flags = os.environ.get("XLA_FLAGS", "")
+    for flag in (
+        "--xla_backend_optimization_level=0",
+        "--xla_cpu_multi_thread_eigen=false",
+        "intra_op_parallelism_threads=1",
+    ):
+        if flag.split("=")[0] not in xla_flags:
+            xla_flags = f"{xla_flags} {flag}".strip()
+    os.environ["XLA_FLAGS"] = xla_flags
     if "JAX_DEFAULT_MATMUL_PRECISION" not in os.environ:
         jax.config.update("jax_default_matmul_precision", "float32")
     chex.set_n_cpu_devices(config.getoption("n_cpu_devices"))

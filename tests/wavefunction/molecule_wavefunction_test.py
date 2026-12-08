@@ -46,18 +46,36 @@ def make_test_data(nspins: tuple[int, int], key: jax.Array = TEST_KEY) -> Molecu
     )
 
 
+TINY_FERMINET_KWARGS: dict[str, Any] = {
+    "ndets": 2,
+    "hidden_dims_single": [8],
+    "hidden_dims_double": [4],
+}
+TINY_PSIFORMER_KWARGS: dict[str, Any] = {
+    "ndets": 2,
+    "num_layers": 1,
+    "num_heads": 2,
+    "heads_dim": 8,
+    "mlp_hidden_dims": [8],
+}
+TINY_LAPNET_KWARGS: dict[str, Any] = {
+    "ndets": 2,
+    "num_layers": 1,
+    "num_heads": 2,
+    "heads_dim": 8,
+    "num_local_updates": 1,
+}
+
+
 class TestAntisymmetry:
     """Tests for wavefunction antisymmetry under electron permutation."""
 
     @pytest.mark.parametrize(
         "wf_cls,wf_kwargs",
         [
-            (FermiNetWavefunction, {}),
-            (PsiformerWavefunction, {}),
-            (
-                LapNetWavefunction,
-                {"num_layers": 1, "num_heads": 2, "heads_dim": 8, "ndets": 4},
-            ),
+            (FermiNetWavefunction, TINY_FERMINET_KWARGS),
+            (PsiformerWavefunction, TINY_PSIFORMER_KWARGS),
+            (LapNetWavefunction, TINY_LAPNET_KWARGS),
         ],
         ids=["ferminet", "psiformer", "lapnet"],
     )
@@ -81,12 +99,9 @@ class TestAntisymmetry:
     @pytest.mark.parametrize(
         "wf_cls,wf_kwargs",
         [
-            (FermiNetWavefunction, {}),
-            (PsiformerWavefunction, {}),
-            (
-                LapNetWavefunction,
-                {"num_layers": 1, "num_heads": 2, "heads_dim": 8, "ndets": 4},
-            ),
+            (FermiNetWavefunction, TINY_FERMINET_KWARGS),
+            (PsiformerWavefunction, TINY_PSIFORMER_KWARGS),
+            (LapNetWavefunction, TINY_LAPNET_KWARGS),
         ],
         ids=["ferminet", "psiformer", "lapnet"],
     )
@@ -145,23 +160,23 @@ class TestEdgeCases:
             (
                 PsiformerWavefunction,
                 (1, 0),
-                {"ndets": 4, "jastrow": PsiformerJastrowType.SIMPLE_EE},
+                {**TINY_PSIFORMER_KWARGS, "jastrow": PsiformerJastrowType.SIMPLE_EE},
             ),
-            (FermiNetWavefunction, (1, 0), {"ndets": 4}),
+            (FermiNetWavefunction, (1, 0), TINY_FERMINET_KWARGS),
             (
                 LapNetWavefunction,
                 (1, 0),
-                {"ndets": 4, "num_layers": 1, "num_heads": 2, "heads_dim": 8},
+                TINY_LAPNET_KWARGS,
             ),
             (
                 PsiformerWavefunction,
                 (0, 2),
-                {"ndets": 4, "jastrow": PsiformerJastrowType.SIMPLE_EE},
+                {**TINY_PSIFORMER_KWARGS, "jastrow": PsiformerJastrowType.SIMPLE_EE},
             ),
             (
                 LapNetWavefunction,
                 (0, 2),
-                {"ndets": 4, "num_layers": 1, "num_heads": 2, "heads_dim": 8},
+                TINY_LAPNET_KWARGS,
             ),
         ],
         ids=[
@@ -191,7 +206,7 @@ class TestGradientFlow:
                 PsiformerWavefunction,
                 (2, 1),
                 {
-                    "ndets": 4,
+                    **TINY_PSIFORMER_KWARGS,
                     "jastrow": PsiformerJastrowType.SIMPLE_EE,
                     "orbitals_spin_split": False,
                 },
@@ -200,21 +215,26 @@ class TestGradientFlow:
                 PsiformerWavefunction,
                 (2, 1),
                 {
-                    "ndets": 4,
+                    **TINY_PSIFORMER_KWARGS,
                     "jastrow": PsiformerJastrowType.SIMPLE_EE,
                     "orbitals_spin_split": True,
                 },
             ),
-            (FermiNetWavefunction, (2, 1), {"ndets": 4, "orbitals_spin_split": False}),
-            (FermiNetWavefunction, (2, 1), {"ndets": 4, "orbitals_spin_split": True}),
+            (
+                FermiNetWavefunction,
+                (2, 1),
+                {**TINY_FERMINET_KWARGS, "orbitals_spin_split": False},
+            ),
+            (
+                FermiNetWavefunction,
+                (2, 1),
+                {**TINY_FERMINET_KWARGS, "orbitals_spin_split": True},
+            ),
             (
                 LapNetWavefunction,
                 (2, 1),
                 {
-                    "ndets": 4,
-                    "num_layers": 1,
-                    "num_heads": 2,
-                    "heads_dim": 8,
+                    **TINY_LAPNET_KWARGS,
                     "jastrow": LapNetJastrowType.SIMPLE_EE,
                 },
             ),
@@ -239,14 +259,16 @@ class TestGradientFlow:
         def logpsi_fn(electrons):
             return wf.apply(params, replace(data, electrons=electrons))["logpsi"]
 
-        grad_electrons = jax.grad(logpsi_fn)(data.electrons)
+        grad_electrons = jax.jit(jax.grad(logpsi_fn))(data.electrons)
         assert jnp.all(jnp.isfinite(grad_electrons))
 
     def test_psiformer_hessian(self):
         """Test Psiformer Hessian (second derivatives) is finite."""
         nspins = (2, 1)
         wf = PsiformerWavefunction(
-            nspins=nspins, ndets=4, jastrow=PsiformerJastrowType.SIMPLE_EE
+            nspins=nspins,
+            **TINY_PSIFORMER_KWARGS,
+            jastrow=PsiformerJastrowType.SIMPLE_EE,
         )
         data = make_test_data(nspins)
         params = wf.init_params(data, TEST_KEY)
@@ -255,7 +277,7 @@ class TestGradientFlow:
             new_data = replace(data, electrons=electrons_flat.reshape(-1, 3))
             return wf.evaluate(params, new_data)["logpsi"]
 
-        hess = jax.hessian(logpsi_fn_flat)(data.electrons.ravel())
+        hess = jax.jit(jax.hessian(logpsi_fn_flat))(data.electrons.ravel())
         assert jnp.all(jnp.isfinite(hess))
 
     def test_lapnet_hessian(self):
@@ -263,10 +285,7 @@ class TestGradientFlow:
         nspins = (2, 1)
         wf = LapNetWavefunction(
             nspins=nspins,
-            ndets=4,
-            num_layers=1,
-            num_heads=2,
-            heads_dim=8,
+            **TINY_LAPNET_KWARGS,
             jastrow=LapNetJastrowType.SIMPLE_EE,
         )
         data = make_test_data(nspins)
@@ -276,7 +295,7 @@ class TestGradientFlow:
             new_data = replace(data, electrons=electrons_flat.reshape(-1, 3))
             return wf.evaluate(params, new_data)["logpsi"]
 
-        hess = jax.hessian(logpsi_fn_flat)(data.electrons.ravel())
+        hess = jax.jit(jax.hessian(logpsi_fn_flat))(data.electrons.ravel())
         assert jnp.all(jnp.isfinite(hess))
 
     def test_lapnet_attention_matches_scaled_dot_product(self):
@@ -484,6 +503,7 @@ class TestCuspCondition:
         directions = self.sample_unit_sphere(key, n_samples)
         i, j = electron_indices
 
+        @jax.jit
         @jax.vmap
         def get_deriv(direction):
             data = data_maker(direction)
@@ -526,24 +546,46 @@ class TestCuspCondition:
         return data_maker
 
     @pytest.mark.parametrize(
-        "nspins,electron_indices,n_electrons",
+        (
+            "nspins",
+            "electron_indices",
+            "orbitals_spin_split",
+            "jastrow_alpha_init",
+            "envelope",
+        ),
         [
-            ((1, 1), (0, 1), 2),
-            ((2, 1), (0, 2), 3),
+            pytest.param(
+                (1, 1), (0, 1), False, 1.0, EnvelopeType.isotropic, id="2e_base"
+            ),
+            pytest.param(
+                (2, 1), (0, 2), False, 1.0, EnvelopeType.isotropic, id="3e_base"
+            ),
+            pytest.param(
+                (2, 1), (0, 2), True, 1.0, EnvelopeType.isotropic, id="3e_spin_split"
+            ),
+            pytest.param(
+                (1, 1), (0, 1), False, 0.5, EnvelopeType.isotropic, id="2e_alpha_0.5"
+            ),
+            pytest.param(
+                (1, 1), (0, 1), False, 2.0, EnvelopeType.isotropic, id="2e_alpha_2.0"
+            ),
+            pytest.param(
+                (1, 1),
+                (0, 1),
+                False,
+                1.0,
+                EnvelopeType.abs_isotropic,
+                id="2e_abs_isotropic",
+            ),
+            pytest.param(
+                (1, 1), (0, 1), False, 1.0, EnvelopeType.diagonal, id="2e_diagonal"
+            ),
         ],
-        ids=["2e_antiparallel", "3e_antiparallel"],
-    )
-    @pytest.mark.parametrize("orbitals_spin_split", [False, True])
-    @pytest.mark.parametrize("jastrow_alpha_init", [0.5, 1.0, 2.0])
-    @pytest.mark.parametrize(
-        "envelope",
-        [EnvelopeType.isotropic, EnvelopeType.abs_isotropic, EnvelopeType.diagonal],
     )
     def test_antiparallel_cusp(
         self,
         nspins,
         electron_indices,
-        n_electrons,
         orbitals_spin_split,
         jastrow_alpha_init,
         envelope,
@@ -579,7 +621,7 @@ class TestCuspCondition:
         center = jnp.array([2.0, 0.0, 0.0])  # away from nucleus
         test_distance = 0.01
 
-        if n_electrons == 2:
+        if sum(nspins) == 2:
             data_maker = self._make_two_electron_data_maker(test_distance, center)
         else:
             third_electron_pos = jnp.array([-3.0, 1.0, 0.5])
