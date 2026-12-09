@@ -99,9 +99,9 @@ class RepeatedDenseBlock(kfac_jax.DenseTwoKroneckerFactored):
         (x_shape,) = self.inputs_shapes
         return float(kfac_jax.utils.product(x_shape) // (x_shape[0] * x_shape[-1]))
 
-    def update_curvature_matrix_estimate(
+    def update_curvature_matrix_estimate(  # type: ignore[override]
         self,
-        state: kfac_jax.KroneckerFactored.State,  # type: ignore
+        state: kfac_jax.KroneckerFactored.State,
         estimation_data: kfac_jax.LayerVjpData[kfac_jax.utils.Array],
         ema_old: kfac_jax.utils.Numeric,
         ema_new: kfac_jax.utils.Numeric,
@@ -164,7 +164,7 @@ class DenseTwoKroneckerFactored(kfac_jax.DenseTwoKroneckerFactored):
         [x] = estimation_data.primals.inputs
         [dy] = estimation_data.tangents.outputs
 
-        assert kfac_jax.utils.first_dim_is_size(batch_size, x, dy)  # type: ignore
+        assert kfac_jax.utils.first_dim_is_size(batch_size, x, dy)  # type: ignore[arg-type]
 
         if self.number_of_parameters == 2:
             x_one = jnp.ones_like(x[:, :1])
@@ -194,7 +194,9 @@ class NaiveDiagonal(kfac_jax.NaiveDiagonal):
         del identity_weight
         state = state.copy()
 
-        for factor, dw in zip(state.diagonal_factors, estimation_data.tangents.params):
+        for factor, dw in zip(
+            state.diagonal_factors, estimation_data.tangents.params, strict=True
+        ):
             # Take care of complex numbers
             _update_factor(
                 factor, jnp.real(dw.conj() * dw) / batch_size, ema_old, ema_new
@@ -238,7 +240,7 @@ class ScaleAndShiftDiagonal(kfac_jax.ScaleAndShiftDiagonal):
         [x] = estimation_data.primals.inputs
         [dy] = estimation_data.tangents.outputs
 
-        assert kfac_jax.utils.first_dim_is_size(batch_size, x, dy)  # type: ignore
+        assert kfac_jax.utils.first_dim_is_size(batch_size, x, dy)  # type: ignore[arg-type]
 
         if self.has_scale:
             assert state.diagonal_factors[0].shape == self.parameters_shapes[0]

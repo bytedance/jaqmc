@@ -71,7 +71,7 @@ class TestAntisymmetry:
     """Tests for wavefunction antisymmetry under electron permutation."""
 
     @pytest.mark.parametrize(
-        "wf_cls,wf_kwargs",
+        ("wf_cls", "wf_kwargs"),
         [
             (FermiNetWavefunction, TINY_FERMINET_KWARGS),
             (PsiformerWavefunction, TINY_PSIFORMER_KWARGS),
@@ -97,7 +97,7 @@ class TestAntisymmetry:
         assert out["logpsi"] == pytest.approx(out_perm["logpsi"], rel=5e-4)
 
     @pytest.mark.parametrize(
-        "wf_cls,wf_kwargs",
+        ("wf_cls", "wf_kwargs"),
         [
             (FermiNetWavefunction, TINY_FERMINET_KWARGS),
             (PsiformerWavefunction, TINY_PSIFORMER_KWARGS),
@@ -155,7 +155,7 @@ class TestEdgeCases:
     """Tests for edge cases with nspins configurations."""
 
     @pytest.mark.parametrize(
-        "wf_cls,nspins,wf_kwargs",
+        ("wf_cls", "nspins", "wf_kwargs"),
         [
             (
                 PsiformerWavefunction,
@@ -200,7 +200,7 @@ class TestGradientFlow:
     """Tests for gradient flow through wavefunction components."""
 
     @pytest.mark.parametrize(
-        "wf_cls,nspins,wf_kwargs",
+        ("wf_cls", "nspins", "wf_kwargs"),
         [
             (
                 PsiformerWavefunction,

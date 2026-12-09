@@ -21,7 +21,7 @@ class GracefulKiller:
         del signum, frame
         if self._exit_requested:  # Only handle the first signal
             return
-        print("\r", end="")  # Clear ^C
+        print("\r", end="")  # Clear ^C  # ruff: ignore[print]
         signal.signal(signal.SIGINT, self.original_int)
         signal.signal(signal.SIGTERM, self.original_term)
         self._exit_requested = True

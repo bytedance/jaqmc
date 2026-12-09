@@ -6,7 +6,7 @@
 import kfac_jax
 from jax.extend.core import Primitive
 
-from ..types import LaplacianHandler
+from jaqmc.laplacian.types import LaplacianHandler
 
 
 def _layer_tag(

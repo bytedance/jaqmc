@@ -250,26 +250,36 @@ with np.load(RAW_PATH) as raw, np.load(FIT_PATH) as fit:
                 "",
                 "## Reportable transition",
                 "",
-                "Article single-width, ordinary unweighted least-squares fit with "
-                "K=1, constant background, and the 0.750-0.830 Ha local window.",
+                (
+                    "Article single-width, ordinary unweighted least-squares fit with "
+                    "K=1, constant background, and the 0.750-0.830 Ha local window."
+                ),
                 "",
                 f"- excitation energy: {energy:.9f} Ha = {energy_ev:.6f} eV",
                 f"- z-component transition strength I_zn: {i_z:.9f}",
-                f"- isotropy-inferred oscillator strength f_0n = 2 omega_n I_zn: "
-                f"{oscillator_strength:.9f}",
-                f"- jackknife SE: energy {energy_jk_se:.3e} Ha; I_zn "
-                f"{i_z_jk_se:.3e}; f {oscillator_strength_jk_se:.3e}",
+                (
+                    f"- isotropy-inferred oscillator strength f_0n = 2 omega_n I_zn: "
+                    f"{oscillator_strength:.9f}"
+                ),
+                (
+                    f"- jackknife SE: energy {energy_jk_se:.3e} Ha; I_zn "
+                    f"{i_z_jk_se:.3e}; f {oscillator_strength_jk_se:.3e}"
+                ),
                 "",
-                "The standard JaQMC output leaves oscillator_strengths unavailable "
-                "because only z was computed. The reported f uses exact atomic "
-                "isotropy (I_xn = I_yn = I_zn), not a silent zero-fill.",
+                (
+                    "The standard JaQMC output leaves oscillator_strengths unavailable "
+                    "because only z was computed. The reported f uses exact atomic "
+                    "isotropy (I_xn = I_yn = I_zn), not a silent zero-fill."
+                ),
                 "",
                 "## Higher lines",
                 "",
-                "Do not report higher excitation energies or oscillator strengths "
-                "from this run. Model-order/background sweeps do not give stable "
-                "higher line centers, and the raw curve contains no resolved 3p or "
-                "4p peak at the NIST validation positions.",
+                (
+                    "Do not report higher excitation energies or oscillator strengths "
+                    "from this run. Model-order/background sweeps do not give stable "
+                    "higher line centers, and the raw curve contains no resolved 3p or "
+                    "4p peak at the NIST validation positions."
+                ),
             )
         )
         + "\n"

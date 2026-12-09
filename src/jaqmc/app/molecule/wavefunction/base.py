@@ -102,7 +102,7 @@ class MoleculeWavefunctionModule(Wavefunction[MoleculeData, RealLogDetOutput]):
     ) -> RealLogDetOutput:
         """Return structured wavefunction output with an optional mode."""
         module = self if precision is None else self.clone(precision=precision)
-        return module.apply(params, data)  # type: ignore
+        return module.apply(params, data)  # type: ignore[arg-type, return-value]
 
     @nn.nowrap
     def logpsi(
@@ -125,4 +125,4 @@ class MoleculeWavefunctionModule(Wavefunction[MoleculeData, RealLogDetOutput]):
     ) -> jnp.ndarray:
         """Return orbital matrices with explicit parameters and an optional mode."""
         module = self if precision is None else self.clone(precision=precision)
-        return module.apply(params, data, method=module.get_orbitals)  # type: ignore
+        return module.apply(params, data, method=module.get_orbitals)  # type: ignore[arg-type, return-value]

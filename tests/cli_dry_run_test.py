@@ -572,7 +572,8 @@ def test_cli_rejects_removed_verbose_config_dotlist() -> None:
     )
 
     assert result.exit_code == 1
-    assert "config" in result.output and "Unexpected keyword argument" in result.output
+    assert "config" in result.output
+    assert "Unexpected keyword argument" in result.output
 
 
 def test_cli_invalid_dotlist_shows_click_error() -> None:
@@ -604,10 +605,8 @@ def test_cli_unknown_key_fails_during_schema_parsing() -> None:
     )
 
     assert result.exit_code == 1
-    assert (
-        "definitely_not_exist" in result.output
-        and "Unexpected keyword argument" in result.output
-    )
+    assert "definitely_not_exist" in result.output
+    assert "Unexpected keyword argument" in result.output
 
 
 def test_cli_yaml_root_type_error(tmp_path: Path) -> None:
@@ -638,7 +637,5 @@ def test_cli_unknown_field_reports_validation_error() -> None:
     )
 
     assert result.exit_code == 1
-    assert (
-        "workflow.source_pat" in result.output
-        and "Unexpected keyword argument" in result.output
-    )
+    assert "workflow.source_pat" in result.output
+    assert "Unexpected keyword argument" in result.output

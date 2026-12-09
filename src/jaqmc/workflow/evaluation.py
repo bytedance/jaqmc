@@ -59,7 +59,7 @@ class EvaluationWorkflow(Workflow):
 
     @property
     def source_path(self) -> UPath | None:
-        """Return the absolute training checkpoint location, if configured."""
+        """The absolute training checkpoint location, if configured."""
         if not self.config.source_path:
             return None
         source_path = UPath(self.config.source_path)
@@ -69,7 +69,7 @@ class EvaluationWorkflow(Workflow):
 
     @property
     def source_dir(self) -> UPath | None:
-        """Return the directory containing training artifacts, if configured."""
+        """The directory containing training artifacts, if configured."""
         source_path = self.source_path
         if source_path is None:
             return None

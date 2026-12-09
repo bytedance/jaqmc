@@ -189,7 +189,7 @@ class FisherInverseState(NamedTuple):
     acc_var: Array
 
 
-def scale_by_fisher_inverse(  # noqa: C901
+def scale_by_fisher_inverse(  # ruff: ignore[complex-structure]
     log_psi_fn: Callable,
     *,
     damping: optax.ScalarOrSchedule = 1e-3,
@@ -1086,7 +1086,7 @@ def active_leaf_indices(params, active_leaf_mask):
     flat_mask, _ = jax.tree_util.tree_flatten(active_leaf_mask)
     active_idx = []
     start = 0
-    for leaf, is_active in zip(flat_params, flat_mask):
+    for leaf, is_active in zip(flat_params, flat_mask, strict=True):
         leaf_size = int(np.prod(leaf.shape))
         if is_active:
             active_idx.extend(range(start, start + leaf_size))
@@ -1099,7 +1099,9 @@ def select_tree_leaves(tree, leaf_mask):
         return tree
     flat_tree, _ = jax.tree_util.tree_flatten(tree)
     flat_mask, _ = jax.tree_util.tree_flatten(leaf_mask)
-    return tuple(leaf for leaf, is_active in zip(flat_tree, flat_mask) if is_active)
+    return tuple(
+        leaf for leaf, is_active in zip(flat_tree, flat_mask, strict=True) if is_active
+    )
 
 
 def ravel_selected_tree(tree, leaf_mask):

@@ -73,7 +73,7 @@ uv run mypy .                                # Type check
 uvx prek run --all-files                     # Run all pre-commit hooks (ruff, mypy, license headers, pyproject/lock checks)
 ```
 
-- Fix Ruff and Mypy issues at their root cause rather than suppressing them with `# noqa` or `# type: ignore`, unless strictly unavoidable or following an established codebase pattern for that specific case.
+- **Lint and Type Errors as Design Signals**: Fix Ruff and Mypy issues at their root cause in our abstractions or data flow rather than papering over them with `# ruff: ignore`, `# type: ignore`, `cast`, `Any`, or runtime `isinstance` workarounds. When an error comes from incomplete third-party stubs (e.g., PySCF, Flax, KFAC-JAX) or intentional dynamic reflection, use a narrow `# type: ignore[code]`, `cast`, or `# ruff: ignore[<rule>]` at the boundary rather than contorting the code.
 - Write accurate Python 3.12+ type annotations for all new code (avoid `from __future__ import annotations`).
 
 ## Documentation

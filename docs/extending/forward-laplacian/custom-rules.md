@@ -68,7 +68,10 @@ class ScaledSquare(nn.Module):
         return LapTuple(
             self.scale * (w * x.x) ** 2,
             self.scale * 2 * (w**2) * x.x * input_jacobian,
-            self.scale * 2 * (w**2) * (x.x * x.laplacian + (input_jacobian**2).sum(axis=0)),
+            self.scale
+            * 2
+            * (w**2)
+            * (x.x * x.laplacian + (input_jacobian**2).sum(axis=0)),
         )
 ```
 

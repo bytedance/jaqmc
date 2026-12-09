@@ -100,29 +100,27 @@ def test_compute_operator_derivative_ratio_matches_direct_autodiff_oracle():
         )
         base_orbitals, _ = operator_orbitals_fn({}, data)
         psi = jnp.sum(jax.vmap(jnp.linalg.det)(base_orbitals))
+
+        def numerator(spatial_flat, operator_idx, electron_idx):
+            walker_data = data.merge({"positions": spatial_flat.reshape(nelec, ndim)})
+            base, transformed = operator_orbitals_fn({}, walker_data)
+            exchanged = jnp.stack(
+                [
+                    base[det_idx]
+                    .at[electron_idx]
+                    .set(transformed[operator_idx, det_idx, electron_idx])
+                    for det_idx in range(ndets)
+                ]
+            )
+            return jnp.sum(jax.vmap(jnp.linalg.det)(exchanged))
+
         expected = []
         for operator_idx in range(noperators):
             per_electron = []
             for electron_idx in range(nelec):
-
-                def numerator(spatial_flat):
-                    walker_data = data.merge(
-                        {"positions": spatial_flat.reshape(nelec, ndim)}
-                    )
-                    base, transformed = operator_orbitals_fn({}, walker_data)
-                    exchanged = jnp.stack(
-                        [
-                            base[det_idx]
-                            .at[electron_idx]
-                            .set(transformed[operator_idx, det_idx, electron_idx])
-                            for det_idx in range(ndets)
-                        ]
-                    )
-                    return jnp.sum(jax.vmap(jnp.linalg.det)(exchanged))
-
-                derivative = jax.jacfwd(numerator)(positions.reshape(-1)).reshape(
-                    nelec, ndim
-                )
+                derivative = jax.jacfwd(numerator)(
+                    positions.reshape(-1), operator_idx, electron_idx
+                ).reshape(nelec, ndim)
                 per_electron.append(derivative[electron_idx] / psi)
             expected.append(jnp.stack(per_electron))
         return actual, jnp.stack(expected)
@@ -251,24 +249,26 @@ def test_moire_soc_matches_k_sum_and_difference_formula():
         phi, chi, phi0 = layer_components({}, data)
         z_orbitals = jnp.einsum("il,lm,mdij->dij", chi, sigma_z, phi)
         z_ratio = compute_operator_ratio(phi0, z_orbitals)
+
+        def spin_numerator(flat, electron_idx):
+            walker_data = data.merge({"positions": flat.reshape(2, 2)})
+            phi, chi, phi0 = layer_components({}, walker_data)
+            transformed = jnp.einsum("il,lm,mdij->dij", chi, sigma_z, phi)
+            exchanged = jnp.stack(
+                [
+                    phi0[det_idx]
+                    .at[electron_idx]
+                    .set(transformed[det_idx, electron_idx])
+                    for det_idx in range(2)
+                ]
+            )
+            return jnp.sum(jax.vmap(jnp.linalg.det)(exchanged))
+
         spin_drift_entries: list[jnp.ndarray] = []
         for electron_idx in range(2):
-
-            def spin_numerator(flat):
-                walker_data = data.merge({"positions": flat.reshape(2, 2)})
-                phi, chi, phi0 = layer_components({}, walker_data)
-                transformed = jnp.einsum("il,lm,mdij->dij", chi, sigma_z, phi)
-                exchanged = jnp.stack(
-                    [
-                        phi0[det_idx]
-                        .at[electron_idx]
-                        .set(transformed[det_idx, electron_idx])
-                        for det_idx in range(2)
-                    ]
-                )
-                return jnp.sum(jax.vmap(jnp.linalg.det)(exchanged))
-
-            derivative = jax.jacfwd(spin_numerator)(spatial_flat).reshape(2, 2)
+            derivative = jax.jacfwd(spin_numerator)(spatial_flat, electron_idx).reshape(
+                2, 2
+            )
             spin_drift_entries.append(derivative[electron_idx] / psi)
         spin_drift = jnp.stack(spin_drift_entries)
 

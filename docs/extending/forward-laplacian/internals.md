@@ -216,7 +216,7 @@ def my_handler(args, kwargs):
     if lapl_args is None:
         return merged_fwd()
 
-    x, = lapl_args.x
+    (x,) = lapl_args.x
     y = merged_fwd(x)
     ...
     return LapTuple(y, grad_y, lapl_y)

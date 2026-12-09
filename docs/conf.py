@@ -9,7 +9,7 @@
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 
-import datetime
+import datetime as dt
 import importlib
 import inspect
 import os
@@ -34,7 +34,7 @@ logger = sphinx_logging.getLogger(__name__)
 warnings.filterwarnings("ignore", category=RemovedInSphinx10Warning)
 
 project = "JaQMC"
-copyright = f"2025–{datetime.datetime.now().year}, ByteDance Seed"
+copyright = f"2025–{dt.datetime.now().year}, ByteDance Seed"
 author = "ByteDance Seed"
 release = get_version("jaqmc")
 

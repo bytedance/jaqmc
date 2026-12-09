@@ -277,7 +277,7 @@ class MHPO(HallWavefunction):
     ) -> ComplexWFOutput:
         """Return structured wavefunction output with an optional mode."""
         module = self if precision is None else self.clone(precision=precision)
-        return module.apply(params, data)  # type: ignore
+        return module.apply(params, data)  # type: ignore[arg-type, return-value]
 
     @nn.nowrap
     def logpsi_from_spinor(
@@ -290,7 +290,7 @@ class MHPO(HallWavefunction):
     ) -> jnp.ndarray:
         """Return log psi from a local monopole spinor with an optional mode."""
         module = self if precision is None else self.clone(precision=precision)
-        return module.apply(params, u, v, method=module._logpsi_from_spinor)  # type: ignore
+        return module.apply(params, u, v, method=module._logpsi_from_spinor)  # type: ignore[arg-type, return-value]
 
     def _logpsi_from_spinor(self, u: jnp.ndarray, v: jnp.ndarray) -> jnp.ndarray:
         cartesian = cartesian_from_spinor(u, v)

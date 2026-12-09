@@ -22,6 +22,7 @@ YAML.
 from jaqmc.estimator import PerWalkerEstimator
 from jaqmc.utils.config import configurable_dataclass
 
+
 @configurable_dataclass
 class MyEstimator(PerWalkerEstimator):
     cutoff: float = 1e-8  # appears in YAML
@@ -37,10 +38,11 @@ Use `runtime_dep()` to declare a field as a runtime dependency. These fields are
 from jaqmc.estimator import PerWalkerEstimator
 from jaqmc.utils.wiring import runtime_dep
 
+
 @configurable_dataclass
 class MyEstimator(PerWalkerEstimator):
-    cutoff: float = 1e-8                              # config field
-    f_log_psi: SomeCallable = runtime_dep()            # required
+    cutoff: float = 1e-8  # config field
+    f_log_psi: SomeCallable = runtime_dep()  # required
     data_field: str = runtime_dep(default="electrons")  # optional
 ```
 
@@ -82,6 +84,7 @@ from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.wiring import runtime_dep
 from jaqmc.wavefunction import NumericWavefunctionEvaluate
 
+
 @configurable_dataclass
 class EuclideanKinetic(PerWalkerEstimator):
     """Kinetic energy estimator in Euclidean geometry.
@@ -91,13 +94,12 @@ class EuclideanKinetic(PerWalkerEstimator):
         f_log_psi: Log-amplitude function (runtime dep).
         data_field: Data field containing positions (runtime dep).
     """
+
     mode: LaplacianMode = LaplacianMode.scan  # shown with scan for simplicity
     f_log_psi: NumericWavefunctionEvaluate = runtime_dep()  # required runtime dep
-    data_field: str = runtime_dep(default="electrons")      # optional runtime dep
+    data_field: str = runtime_dep(default="electrons")  # optional runtime dep
 
-    def evaluate_single_walker(
-        self, params, data, prev_walker_stats, state, rngs
-    ):
+    def evaluate_single_walker(self, params, data, prev_walker_stats, state, rngs):
         # Uses self.f_log_psi to compute the Laplacian of log|psi|
         ...
         return {"energy:kinetic": kinetic_energy}, state

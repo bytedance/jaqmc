@@ -14,8 +14,8 @@ from jax.extend.core import Primitive, jaxpr_as_fun
 from jax.interpreters import ad as ad_interp
 from jax.interpreters import batching, mlir
 
-from ..guards import is_laptuple
-from ..types import LaplacianHandler, LapTuple
+from jaqmc.laplacian.guards import is_laptuple
+from jaqmc.laplacian.types import LaplacianHandler, LapTuple
 
 logger = logging.getLogger(__name__)
 
@@ -210,7 +210,7 @@ def handle_custom_laplacian(args, kwargs):
         # Custom rules should keep only genuinely specialized logic by hand.
         # Unsupported cases are delegated back to the ordinary interpreter so
         # the dense formulas stay centralized in one implementation path.
-        from ..interpreter import eval_jaxpr_with_forward_laplacian
+        from jaqmc.laplacian.interpreter import eval_jaxpr_with_forward_laplacian
 
         return eval_jaxpr_with_forward_laplacian(
             primal_jaxpr.jaxpr,

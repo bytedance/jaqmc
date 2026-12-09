@@ -19,9 +19,10 @@ import numpy as np
 from jax.errors import ConcretizationTypeError
 from jax.extend.core import Primitive
 
-from ..guards import is_sparse_laptuple
-from ..sparse import OwnerRole
-from ..types import LaplacianHandler, LapTuple
+from jaqmc.laplacian.guards import is_sparse_laptuple
+from jaqmc.laplacian.sparse import OwnerRole
+from jaqmc.laplacian.types import LaplacianHandler, LapTuple
+
 from .core import fallback_dense, wrap_linear
 
 

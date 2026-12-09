@@ -171,8 +171,8 @@ class TestMakeLaplacianInputSparse:
 
     def test_rejects_pytree(self):
         with pytest.raises(TypeError, match="requires a single array input"):
-            make_laplacian_input(
-                (jnp.array([1.0], dtype=jnp.float32),),  # type: ignore
+            make_laplacian_input(  # type: ignore[call-overload]
+                (jnp.array([1.0], dtype=jnp.float32),),
                 sparse_axis=0,
             )
 

@@ -63,7 +63,7 @@ class ElectronGasConfig:
 
     @property
     def nspins(self) -> tuple[int, int]:
-        """Return the derived ``(n_up, n_down)`` electron counts."""
+        """Derived ``(n_up, n_down)`` electron counts."""
         spin_imbalance = round(2 * self.s_z)
         return (
             (self.nelectrons + spin_imbalance) // 2,

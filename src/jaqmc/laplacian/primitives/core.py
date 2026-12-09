@@ -24,20 +24,16 @@ import jax.tree_util as jtu
 from optax.tree_utils import tree_add
 
 from jaqmc.array_types import PyTree
-
-from ..guards import (
+from jaqmc.laplacian.guards import (
     dense_jacobian_needs_materialization,
     is_dense_laptuple,
     is_laptuple,
     is_sparse_laptuple,
     lap_args_are_dense,
 )
-from ..hessian import (
-    elementwise_jac_hessian_jac,
-    general_jac_hessian_jac,
-)
-from ..jvp import dense_jvp
-from ..types import (
+from jaqmc.laplacian.hessian import elementwise_jac_hessian_jac, general_jac_hessian_jac
+from jaqmc.laplacian.jvp import dense_jvp
+from jaqmc.laplacian.types import (
     ArrayOrLapTuple,
     Arrays,
     ExtraArgs,
@@ -128,8 +124,8 @@ def _partition_tracked_args(
         ),
     )
     mask = [isinstance(leaf, LapTuple) for leaf in leaves]
-    tracked = tuple(leaf for leaf, keep in zip(leaves, mask) if keep)
-    extra = tuple(leaf for leaf, keep in zip(leaves, mask) if not keep)
+    tracked = tuple(leaf for leaf, keep in zip(leaves, mask, strict=True) if keep)
+    extra = tuple(leaf for leaf, keep in zip(leaves, mask, strict=True) if not keep)
 
     def merge(tracked_args: Arrays, extra_args: ExtraArgs) -> Arrays:
         tracked_iter = iter(tracked_args)

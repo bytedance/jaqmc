@@ -38,7 +38,7 @@ class AtomInitialization:
 
     @property
     def spin_imbalance(self) -> int | None:
-        """Returns ``n_alpha - n_beta``."""
+        """Difference ``n_alpha - n_beta``."""
         return round(2 * self.local_s_z) if self.local_s_z is not None else None
 
 
@@ -79,7 +79,7 @@ class AtomicSystemConfig:
                 f"Pseudopotential is specified for elements {unused_pp} but not used."
             )
 
-        for atom, init in zip(self.atoms, self.per_atom_init):
+        for atom, init in zip(self.atoms, self.per_atom_init, strict=True):
             local_electron_count = atom.charge - init.local_charge
             if local_electron_count < 0:
                 raise ValueError(
@@ -134,18 +134,18 @@ class AtomicSystemConfig:
 
     @property
     def spin_imbalance(self) -> int:
-        """Return the total spin imbalance ``n_alpha - n_beta``."""
+        """Total spin imbalance ``n_alpha - n_beta``."""
         return round(2 * self.s_z)
 
     @property
     def electron_spins(self) -> tuple[int, int]:
-        """Return the resolved system-wide ``(n_alpha, n_beta)`` electron counts."""
+        """Resolved system-wide ``(n_alpha, n_beta)`` electron counts."""
         nelec = sum(atom.charge for atom in self.atoms) - self.total_charge
         return (nelec + self.spin_imbalance) // 2, (nelec - self.spin_imbalance) // 2
 
     @property
     def ecp_coefficients(self) -> dict[str, Any]:
-        """Return PySCF ECP coefficients for non-PH pseudopotential atoms."""
+        """PySCF ECP coefficients for non-PH pseudopotential atoms."""
         return {
             atom.symbol: gto.basis.load_ecp(atom.pp, atom.symbol)
             for atom in self.atoms
@@ -154,5 +154,5 @@ class AtomicSystemConfig:
 
     @property
     def ph_elements(self) -> set[str]:
-        """Return the set of element symbols treated with PH pseudopotentials."""
+        """Element symbols treated with PH pseudopotentials."""
         return {atom.symbol for atom in self.atoms if atom.pp == PP_PH}

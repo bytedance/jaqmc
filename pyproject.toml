@@ -74,8 +74,8 @@ Documentation = "https://jaqmc.readthedocs.io/latest"
 
 [dependency-groups]
 lint = [
-    "ruff>=0.14.7",
-    "mypy>=1.19.0",
+    "ruff>=0.17.6",
+    "mypy>=2.4.1",
 ]
 test = [
     "pytest>=9.0.1",
@@ -115,13 +115,14 @@ dev = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.11.0,<0.12.0"]
+requires = ["uv_build>=0.11.0,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = ["jaqmc", "jaqmc_legacy"]
 
 [tool.mypy]
+num_workers = 4
 exclude_gitignore = true
 ignore_missing_imports = true
 warn_redundant_casts = true
@@ -140,37 +141,73 @@ check_untyped_defs = true
 
 [tool.ruff]
 target-version = "py312"
-exclude = ["src/jaqmc_legacy", "legacy_examples"]
+exclude = ["src/jaqmc_legacy", "tests/legacy", "legacy_examples"]
 
 [tool.ruff.lint]
-# CPY and DOC rules are currently in preview
+# DOC rules are currently in preview
 preview = true
 # Allow en-dash (U+2013)
 allowed-confusables = ["–"]
 select = [
-    "F", "E", "W", # pyflakes and pycodestyle
-    "D", "DOC",    # pydocstyle and pydoclint
-    "G", "LOG",    # logging rules
-    "RUF",         # ruff rules
-    "I",           # isort
-    "CPY",         # copyright header
-    "ERA",         # commented code
-    "FURB", "UP",  # modernize code
-    "SIM", "C90",  # simplify code
-    "PLW", "PLE",  # pylint rules
-    "TID251",      # banned imports
+    "F", "E", "W",     # pyflakes and pycodestyle
+    "D", "DOC",        # pydocstyle and pydoclint
+    "G", "LOG", "T20", # logging and print rules
+    "RUF",             # ruff rules
+    "I", "ICN", "TID", # isort and import conventions
+    "CPY",             # copyright header
+    "ERA",             # commented code
+    "FURB", "UP",      # modernize code
+    "SIM", "C90",      # simplify code
+    "B",               # flake8-bugbear
+    "ISC",             # implicit string concatenation
+    "PGH",             # type-ignore and noqa rules
+    "NPY",             # numpy rules
+    "duplicate-class-field-definition",
+    "non-unique-enums",
+    # Targeted pytest rules
+    "pytest-parametrize-names-wrong-type",
+    "pytest-assert-always-false",
+    "pytest-assert-in-except",
+    "pytest-composite-assertion",
+    "PLW", "PLE",      # pylint rules
 ]
 ignore = [
-    "D1",          # Allow missing docstring
-    "PLW1641",     # False possitive for dataclass
-    "FURB140",     # Suggested to be ignored on Python 3.12
+    "D1",  # Allow missing docstring
+    # False possitive for dataclass
+    "eq-without-hash",
+    # Suggested to be ignored on Python 3.12
+    "reimplemented-starmap",
+    # More often noise than useful
+    "too-many-statements-in-try-clause",
+    # Dynamic attribute access/mutation is sometimes required for mypy compatibility
+    "get-attr-with-constant",
+    "set-attr-with-constant",
+    # Allow rebinding state variables yielded by stateful generator loops
+    "loop-variable-overrides-iterator",
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = [
     "DOC",
-    "E731",  # allow assigning lambda
+    "lambda-assignment",
 ]
+"docs/_static/**/*.py" = ["T20"]
+"**/examples/**/*.py" = ["T20"]
+
+[tool.ruff.lint.flake8-import-conventions]
+banned-from = [
+    "flax.linen",
+    "jax.lax",
+    "jax.numpy",
+    "numpy",
+]
+
+[tool.ruff.lint.flake8-import-conventions.extend-aliases]
+"flax.linen" = "nn"
+"jax.flatten_util" = "jfu"
+"jax.numpy" = "jnp"
+"jax.scipy" = "jsp"
+"jax.tree_util" = "jtu"
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

@@ -471,7 +471,9 @@ class EstimatorPipeline:
         return {
             name: estimator.init(data, sub_rngs)
             for (name, estimator), sub_rngs in zip(
-                self.estimators.items(), jax.random.split(rngs, len(self.estimators))
+                self.estimators.items(),
+                jax.random.split(rngs, len(self.estimators)),
+                strict=True,
             )
         }
 

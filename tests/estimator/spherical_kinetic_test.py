@@ -61,7 +61,7 @@ def test_filled_l1_shell_without_monopole(mode):
     assert jnp.allclose(kinetic, 3, atol=1e-3)
 
 
-@pytest.mark.parametrize("nelec,Q", [(1, 1), (3, 1)])
+@pytest.mark.parametrize(("nelec", "Q"), [(1, 1), (3, 1)])
 @pytest.mark.parametrize("mode", MODES)
 def test_lowest_landau_level(nelec, Q, mode):
     """LLL Slater determinants have KE = 1/2 per electron with R = sqrt(Q)."""

@@ -16,7 +16,8 @@ import jax
 from jax import numpy as jnp
 from jax.extend.core import Primitive
 
-from ..types import LaplacianHandler, LapTuple
+from jaqmc.laplacian.types import LaplacianHandler, LapTuple
+
 from .arithmetic import handle_add, handle_mul
 from .core import wrap_componentwise
 from .dtype import handle_convert_element_type

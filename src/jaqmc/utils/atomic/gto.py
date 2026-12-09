@@ -49,7 +49,9 @@ def normalize_primitive_weights(basis_list):
     spec_shape = bas[:, 3:1:-1] + [[1, 0]]
     stop_ptrs = start_ptrs + spec_shape[:, 0] * spec_shape[:, 1]
     basis_list = []
-    for ell, start, stop, shape in zip(angl, start_ptrs, stop_ptrs, spec_shape):
+    for ell, start, stop, shape in zip(
+        angl, start_ptrs, stop_ptrs, spec_shape, strict=True
+    ):
         basis_list.append([ell, *env[start:stop].reshape(shape).T.tolist()])
     return basis_list
 
@@ -141,7 +143,7 @@ class AtomicOrbitalEvaluator:
         atom_list = pyscf.gto.format_atom(mol.atom, unit=mol.unit)
         basis_dict = {
             atom: get_basis_for_atom(mol.basis, atom)
-            for atom in set(next(zip(*atom_list)))
+            for atom in set(next(zip(*atom_list, strict=True)))
         }
         return cls(atom_list, basis_dict)
 
@@ -218,7 +220,9 @@ class AtomicOrbitalEvaluator:
                     for m in ms:
                         construction_spec["angular_index"].append((ell, m, atom_id))
                     cshell_id += 1
-        construction_spec["atom_centres"] = np.array(list(zip(*self.atom_list))[1])
+        construction_spec["atom_centres"] = np.array(
+            list(zip(*self.atom_list, strict=True))[1]
+        )
         for k, v in construction_spec.items():
             construction_spec[k] = np.array(v)
         return construction_spec
@@ -321,7 +325,7 @@ class PBCAtomicOrbitalEvaluator:
         atom_list = pyscf.gto.format_atom(cell.atom, unit=cell.unit)
         basis_dict = {
             atom: get_basis_for_atom(cell.basis, atom)
-            for atom in set(next(zip(*atom_list)))
+            for atom in set(next(zip(*atom_list, strict=True)))
         }
         # Get lattice translation vectors within cutoff
         rcut = rcut or float(pyscf.pbc.gto.estimate_rcut(cell))

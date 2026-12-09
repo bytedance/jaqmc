@@ -117,7 +117,7 @@ def patched_layer_tag_vjp(processed_jaxpr, primal_func_args):
 def patch_block_diagonal_curvature(estimator: BlockDiagonalCurvature):
     # use VJP transformation from our patched version
     estimator._vjp, estimator._jaxpr_extractor = cached_transformation(
-        func=estimator.func,  # type: ignore
+        func=estimator.func,  # type: ignore[arg-type]
         transformation=patched_layer_tag_vjp,
         params_index=0,
         auto_register_tags=True,

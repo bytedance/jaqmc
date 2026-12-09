@@ -57,9 +57,11 @@ from dataclasses import field
 
 from jaqmc.utils.config import configurable_dataclass
 
+
 @configurable_dataclass
 class RunConfig:
     iterations: int = 1_000
+
 
 @configurable_dataclass
 class MyWorkflowConfig:
@@ -90,6 +92,7 @@ class LatticeVectors:
     b: tuple[float, float, float]
     c: tuple[float, float, float]
 
+
 @configurable_dataclass
 class LatticeParameters:
     a: float
@@ -98,6 +101,7 @@ class LatticeParameters:
     alpha: float = 90
     beta: float = 90
     gamma: float = 90
+
 
 @configurable_dataclass
 class SolidConfig:
@@ -138,11 +142,12 @@ from jaqmc.optimizer.base import OptimizerLike
 from jaqmc.optimizer.kfac import KFACOptimizer
 from jaqmc.utils.config import ModuleConfig, configurable_dataclass
 
+
 @configurable_dataclass
 class TrainConfig:
-    optim: Annotated[
-        OptimizerLike, ModuleConfig(package="jaqmc.optimizer")
-    ] = field(default_factory=KFACOptimizer)
+    optim: Annotated[OptimizerLike, ModuleConfig(package="jaqmc.optimizer")] = field(
+        default_factory=KFACOptimizer
+    )
 ```
 
 Selected targets must be decorated with `@configurable_dataclass`. If a Python
@@ -184,6 +189,7 @@ from typing import Annotated
 from jaqmc.utils.config import ModuleConfig, configurable_dataclass
 from jaqmc.writer import Writer
 from jaqmc.writer.console import ConsoleWriter
+
 
 @configurable_dataclass
 class TrainConfig:

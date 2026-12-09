@@ -335,22 +335,22 @@ class _SparseJacobianBase:
 
     @property
     def dtype(self):
-        """Return the dtype of the stored sparse blocks."""
+        """Data type of the stored sparse blocks."""
         return self.blocks.dtype
 
     @property
     def output_shape(self) -> tuple[int, ...]:
-        """Return the output shape shared by blocks and the primal value."""
+        """Output shape shared by blocks and the primal value."""
         return self.blocks.shape[SPARSE_PREFIX_RANK:]
 
     @property
     def input_n_particles(self) -> int:
-        """Return the size of the tracked owner axis."""
+        """Size of the tracked owner axis."""
         return self.input_shape[self.input_owner_axis]
 
     @property
     def input_coord_shape(self) -> tuple[int, ...]:
-        """Return the non-owner input axes flattened into ``input_coord_dim``."""
+        """Non-owner input axes flattened into ``input_coord_dim``."""
         return (
             self.input_shape[: self.input_owner_axis]
             + self.input_shape[self.input_owner_axis + 1 :]
@@ -358,7 +358,7 @@ class _SparseJacobianBase:
 
     @property
     def input_coord_dim(self) -> int:
-        """Return the flattened size of the non-owner tracked coordinates."""
+        """Flattened size of the non-owner tracked coordinates."""
         return int(np.prod(self.input_coord_shape, dtype=int))
 
     def astype(self, dtype):

@@ -181,7 +181,9 @@ class SamplePlan:
                 (None, batched_data.vmap_axis),
             )
             data_part, stats, state[",".join(keys)] = sampler.step(
-                lambda x, fn=batch_log_amplitude: 2 * fn(params, data.merge(x)),
+                lambda x, fn=batch_log_amplitude, base_data=data: (
+                    2 * fn(params, base_data.merge(x))
+                ),
                 batched_data.data.subset(keys),
                 state[",".join(keys)],
                 sub_rngs,

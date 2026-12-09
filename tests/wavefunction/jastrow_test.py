@@ -32,12 +32,12 @@ class TestCuspFunction:
         """
         alpha = jnp.array([1.5])
 
+        def f(r, c):
+            return _cusp_function(r, c, alpha)[0]
+
         for c in [0.25, 0.5]:
             # Use JAX grad for analytical derivative
-            def f(r):
-                return _cusp_function(r, c, alpha)[0]
-
-            df_dr = jax.grad(f)(jnp.array(0.0))
+            df_dr = jax.grad(f)(jnp.array(0.0), c)
 
             # Should be exactly equal to c value
             assert jnp.allclose(df_dr, c, atol=1e-5)

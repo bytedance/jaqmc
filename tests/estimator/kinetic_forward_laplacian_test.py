@@ -40,7 +40,7 @@ def two_electron_molecule_data() -> MoleculeData:
 
 
 @pytest.mark.parametrize(
-    "n_particles,n_dims,coeff",
+    ("n_particles", "n_dims", "coeff"),
     [
         (1, 1, 0.5),  # 1D harmonic oscillator
         (3, 3, 0.5),  # 3D few particles

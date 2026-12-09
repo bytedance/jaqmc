@@ -9,8 +9,8 @@ from jax import numpy as jnp
 from jax.typing import DTypeLike
 
 from jaqmc.laplacian.precision import ContractionMode, jacobian_contraction_scope
+from jaqmc.wavefunction.backbone.layernorm import LayerNorm
 
-from ..layernorm import LayerNorm
 from ._attention import lapnet_sparse_attention
 
 QKProjection = tuple[jnp.ndarray, jnp.ndarray]

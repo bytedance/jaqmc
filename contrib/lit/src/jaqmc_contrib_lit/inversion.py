@@ -1,6 +1,6 @@
 # Copyright (c) 2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: DOC201,DOC501
+# ruff: file-ignore[docstring-missing-returns, docstring-missing-exception]
 
 r"""Single-width discrete-line fits for molecular Lorentz transforms.
 

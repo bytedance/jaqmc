@@ -9,7 +9,7 @@ from typing import assert_never, overload
 import jax
 from jax import numpy as jnp
 
-from ..sparse import (
+from jaqmc.laplacian.sparse import (
     SPARSE_PREFIX_RANK,
     Local1Jacobian,
     Local2Jacobian,
@@ -17,7 +17,7 @@ from ..sparse import (
     OwnerRoles,
     SparseJacobian,
 )
-from ..types import LapTuple
+from jaqmc.laplacian.types import LapTuple
 
 
 def sparse_factor_shape(out_shape: tuple[int, ...]) -> tuple[int, ...]:

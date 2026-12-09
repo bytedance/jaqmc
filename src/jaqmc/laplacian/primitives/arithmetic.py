@@ -20,7 +20,7 @@ import jax.numpy as jnp
 from jax.extend.core import Primitive
 from optax.tree_utils import tree_add
 
-from ..guards import (
+from jaqmc.laplacian.guards import (
     is_dense_laptuple,
     is_laptuple,
     is_local1_laptuple,
@@ -28,15 +28,16 @@ from ..guards import (
     is_sparse_laptuple,
     lap_args_are_dense,
 )
-from ..jvp import dense_jvp
-from ..sparse import (
+from jaqmc.laplacian.jvp import dense_jvp
+from jaqmc.laplacian.sparse import (
     Local1Jacobian,
     Local2Jacobian,
     OwnerRole,
     OwnerRoles,
     SparseJacobian,
 )
-from ..types import LaplacianHandler, LapTuple
+from jaqmc.laplacian.types import LaplacianHandler, LapTuple
+
 from .core import (
     broadcast_dense_jacobian,
     fallback_dense,

@@ -228,7 +228,7 @@ def test_process_allgather_single_process():
     leaves_orig, _ = jax.tree.flatten(pytree_test)
     leaves_res, _ = jax.tree.flatten(result_pytree)
 
-    for leaf_orig, leaf_res in zip(leaves_orig, leaves_res):
+    for leaf_orig, leaf_res in zip(leaves_orig, leaves_res, strict=True):
         assert leaf_res.shape == leaf_orig.shape
         assert jnp.allclose(leaf_orig, leaf_res, rtol=1e-6)
 
@@ -357,12 +357,13 @@ def test_process_allgather_distributed_two_processes(mode: str):
     # Verify exit codes and output
     for process_id, exit_code, output, _ in results:
         if exit_code != 0:
-            print(f"\n=== Process {process_id} output ===")
-            print(output)
-            pytest.fail(f"Process {process_id} failed with exit code {exit_code}")
+            pytest.fail(
+                f"Process {process_id} failed with exit code {exit_code}\n"
+                f"=== Process {process_id} output ===\n{output}"
+            )
 
-    for process_id, _, _, gathered_list in results:
+    for _, _, _, gathered_list in results:
         assert len(gathered_list) == len(test_arrays)
-        for gathered, expected in zip(gathered_list, test_arrays):
+        for gathered, expected in zip(gathered_list, test_arrays, strict=True):
             assert gathered.shape == expected.shape
             assert np.allclose(gathered, expected, rtol=1e-6)

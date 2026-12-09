@@ -65,7 +65,7 @@ class Atom:
 
     @property
     def coords_array(self) -> jnp.ndarray:
-        """Returns the coordinates JAX array."""
+        """Coordinates as a JAX array."""
         return jnp.array(self.coords)
 
     @property

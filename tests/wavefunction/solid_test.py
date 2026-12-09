@@ -66,7 +66,7 @@ class TestSolidModules:
         assert jnp.all(jnp.isfinite(embedding["ae_vec"]))
 
     @pytest.mark.parametrize(
-        "distance_type, envelope_type",
+        ("distance_type", "envelope_type"),
         [
             (DistanceType.nu, EnvelopeType.isotropic),
             (DistanceType.nu, EnvelopeType.abs_isotropic),

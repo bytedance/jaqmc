@@ -40,7 +40,7 @@ def make_monopole_harm(q: float, ell: float, m: float):
     # uses a Python int so JAX dispatches to integer_pow, finite at 0.
     terms_spec = [
         (float(c), round(s + m + q), round(ell - s - m), int(s), round(ell - s - q))
-        for s, c in zip(s_all, coeffs_all)
+        for s, c in zip(s_all, coeffs_all, strict=True)
         if c != 0
     ]
 

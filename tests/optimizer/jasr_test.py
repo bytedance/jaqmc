@@ -1138,7 +1138,7 @@ def test_robust_sr_fixed_max_norm_sets_update_norm():
 
 
 @pytest.mark.parametrize(
-    "with_jit, cfg",
+    ("with_jit", "cfg"),
     [
         (
             False,
@@ -1190,7 +1190,7 @@ def test_robust_sr_runs_without_error(with_jit, cfg):
 
 @pytest.mark.parametrize("num_chunks", [None, 3])
 @pytest.mark.parametrize(
-    "dtype,use_x64,dot_prec",
+    ("dtype", "use_x64", "dot_prec"),
     [
         (np.float64, True, "F64"),
         (np.float32, False, "F32"),
@@ -1236,7 +1236,7 @@ def test_calc_gram_upper_triangle_tiles(num_chunks, dtype, use_x64, dot_prec):
 
 
 @pytest.mark.parametrize(
-    "dot_prec, max_rel_err",
+    ("dot_prec", "max_rel_err"),
     [
         ("F32", 1e-6),
         ("F16", 5e-4),

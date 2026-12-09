@@ -1,6 +1,6 @@
 # Copyright (c) 2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: DOC201,DOC501
+# ruff: file-ignore[docstring-missing-returns, docstring-missing-exception]
 
 """Load saved signed-LIT outputs for the article's single-width line fit.
 
@@ -94,7 +94,7 @@ class LITInversionSettings:
     solver_tolerance: float = 1e-10
     solver_max_iterations: int | None = None
 
-    def __post_init__(self) -> None:  # noqa: C901
+    def __post_init__(self) -> None:  # ruff: ignore[complex-structure]
         energies = _one_dimensional_finite_array(
             self.pole_energies,
             "pole_energies",

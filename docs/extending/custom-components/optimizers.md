@@ -26,10 +26,11 @@ from typing import Any
 from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.wiring import runtime_dep
 
+
 @configurable_dataclass
 class MyOptimizer:
-    learning_rate: float = 1e-3       # config field, tunable via YAML
-    f_log_psi: Any = runtime_dep()    # wired by builder
+    learning_rate: float = 1e-3  # config field, tunable via YAML
+    f_log_psi: Any = runtime_dep()  # wired by builder
 ```
 
 `learning_rate` is a config field that users can tune in YAML. `f_log_psi` is a runtime dependency that the builder wires automatically via `configure_optimizer()`. You only need `f_log_psi` if your update rule evaluates the wavefunction (natural gradient methods do; standard first-order methods do not).

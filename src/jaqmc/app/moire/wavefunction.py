@@ -264,7 +264,9 @@ class MoireWavefunction(Wavefunction[MoireData, ComplexLogDetOutput]):
             distance_type=self.distance_type,
             sym_type=self.sym_type,
         )
-        hidden_dims = list(zip(self.hidden_dims_single, self.hidden_dims_double))
+        hidden_dims = list(
+            zip(self.hidden_dims_single, self.hidden_dims_double, strict=True)
+        )
         self.backbone_layer = FermiLayers(self.nspins, hidden_dims)
         # One (real, imag) orbital head per moire layer. Preserve the historical
         # 1-based ``{real,imag}_orbital_layer_{n}`` outer parameter names.
@@ -350,7 +352,7 @@ class MoireWavefunction(Wavefunction[MoireData, ComplexLogDetOutput]):
         return tuple(
             jnp.transpose(real_layer(h_one) + 1j * imag_layer(h_one), (1, 0, 2))
             for real_layer, imag_layer in zip(
-                self.real_orbital_layers, self.imag_orbital_layers
+                self.real_orbital_layers, self.imag_orbital_layers, strict=True
             )
         )
 
@@ -522,7 +524,7 @@ class MoireWavefunction(Wavefunction[MoireData, ComplexLogDetOutput]):
         Returns:
             Tuple ``(phi, chi, phi0)`` from :meth:`get_layer_components`.
         """
-        return self.apply(params, data, method=self.get_layer_components)  # type: ignore
+        return self.apply(params, data, method=self.get_layer_components)  # type: ignore[arg-type, return-value]
 
     def orbitals(self, params: Params, data: MoireData) -> jnp.ndarray:
         """Evaluates the orbital matrix for the given parameters and data.
@@ -536,7 +538,7 @@ class MoireWavefunction(Wavefunction[MoireData, ComplexLogDetOutput]):
             nelec_total)``. For momentum-resolved multiphase orbitals, the
             determinant axis also includes translation sectors.
         """
-        return self.apply(params, data, method=self.get_orbitals)  # type: ignore
+        return self.apply(params, data, method=self.get_orbitals)  # type: ignore[arg-type, return-value]
 
     def logpsi(
         self, params: Params, data: MoireData, *, precision: str | None = None

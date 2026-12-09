@@ -43,7 +43,7 @@ class _FixedDateTime(dt.datetime):
 def freeze_backup_time(monkeypatch: pytest.MonkeyPatch) -> None:
     import jaqmc.workflow.base as workflow_base
 
-    monkeypatch.setattr(workflow_base.datetime, "datetime", _FixedDateTime)
+    monkeypatch.setattr(workflow_base.dt, "datetime", _FixedDateTime)
 
 
 def _make_workflow(

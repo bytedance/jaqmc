@@ -25,14 +25,14 @@ def _write_workflow_npz(
     systematic_error: np.ndarray | None = None,
     error_d_valid: np.ndarray | None = None,
     axes: str = "xz",
-    axis_indices: np.ndarray = np.asarray([0, 2]),
+    axis_indices: np.ndarray | None = None,
 ) -> None:
     payload: dict[str, object] = {
         "omega": omega,
         "eta": eta,
         "signed_lit": signed_lit,
         "axes": axes,
-        "axis_indices": axis_indices,
+        "axis_indices": (np.asarray([0, 2]) if axis_indices is None else axis_indices),
         "error_bound_monitor": (
             np.zeros_like(signed_lit) if systematic_error is None else systematic_error
         ),

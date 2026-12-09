@@ -50,7 +50,7 @@ class CSVWriter(Writer):
 
         with save_path.open("a", newline="") as f:
             self._file: IO[str] | None = f
-            self._writer: _csv._writer | None = csv.writer(f)
+            self._writer: _csv.Writer | None = csv.writer(f)
             self._needs_header = not file_exists
             yield
 

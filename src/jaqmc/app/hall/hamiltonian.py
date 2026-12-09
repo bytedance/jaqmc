@@ -7,7 +7,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from jax import numpy as jnp
-from jax.numpy import cos, sin
 
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import Data
@@ -47,7 +46,12 @@ class SpherePotential(PerWalkerEstimator):
 
         # Convert to Cartesian on the unit sphere
         xyz = jnp.stack(
-            [sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta)], axis=-1
+            [
+                jnp.sin(theta) * jnp.cos(phi),
+                jnp.sin(theta) * jnp.sin(phi),
+                jnp.cos(theta),
+            ],
+            axis=-1,
         )
         i, j = jnp.triu_indices(xyz.shape[0], k=1)
         r_ee = jnp.linalg.norm(xyz[i] - xyz[j], axis=-1) * self.radius

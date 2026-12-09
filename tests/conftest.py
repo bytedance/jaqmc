@@ -69,6 +69,7 @@ def pytest_configure(config):
             "calculations. If they are actually needed, pass `--keep-proxy-vars` "
             "to keep them.",
             UserWarning,
+            stacklevel=2,
         )
         for var in PROXY_VARS:
             if var in os.environ:

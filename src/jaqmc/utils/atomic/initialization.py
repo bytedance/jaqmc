@@ -64,10 +64,12 @@ def distribute_spins(
     spins_per_atom = list(map(_atom_initial_spin_config, atoms, per_atom_init))
     fixed_per_atom = [init.spin_imbalance is not None for init in per_atom_init]
     explicit_spins = [
-        spin for spin, fixed in zip(spins_per_atom, fixed_per_atom) if fixed
+        spin
+        for spin, fixed in zip(spins_per_atom, fixed_per_atom, strict=True)
+        if fixed
     ]
     specified_spins = (
-        tuple(sum(channel) for channel in zip(*explicit_spins))
+        tuple(sum(channel) for channel in zip(*explicit_spins, strict=True))
         if explicit_spins
         else (0, 0)
     )

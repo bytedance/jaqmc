@@ -103,7 +103,9 @@ class SolidWavefunction(Wavefunction[SolidData, ComplexLogDetOutput]):
             "fp16_mixed": jnp.float16,
         }[self.precision]
 
-        hidden_dims = list(zip(self.hidden_dims_single, self.hidden_dims_double))
+        hidden_dims = list(
+            zip(self.hidden_dims_single, self.hidden_dims_double, strict=True)
+        )
         self.backbone_layer = FermiLayers(self.nspins, hidden_dims, dtype=dtype)
 
         self.real_orbital_layer = OrbitalProjection(
@@ -198,7 +200,7 @@ class SolidWavefunction(Wavefunction[SolidData, ComplexLogDetOutput]):
     ) -> ComplexLogDetOutput:
         """Return structured wavefunction output with an optional mode."""
         module = self if precision is None else self.clone(precision=precision)
-        return module.apply(params, data)  # type: ignore
+        return module.apply(params, data)  # type: ignore[arg-type, return-value]
 
     @nn.nowrap
     def orbitals(
@@ -215,7 +217,7 @@ class SolidWavefunction(Wavefunction[SolidData, ComplexLogDetOutput]):
             Complex orbital matrix with shape (ndets, nelec_total, nelec_total).
         """
         module = self if precision is None else self.clone(precision=precision)
-        return module.apply(params, data, method=module.get_orbitals)  # type: ignore
+        return module.apply(params, data, method=module.get_orbitals)  # type: ignore[arg-type, return-value]
 
     @nn.nowrap
     def logpsi(

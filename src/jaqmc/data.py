@@ -31,7 +31,7 @@ class Data(metaclass=JAXDataclassMeta):
 
     @property
     def field_names(self) -> list[str]:
-        """Return dataclass field names in declaration order."""
+        """Dataclass field names in declaration order."""
         return [field.name for field in dataclasses.fields(self)]
 
     def subset(self, fields: Sequence[str]) -> dict[str, Any]:
@@ -141,7 +141,7 @@ class BatchedData[DataT: Data]:
 
     @property
     def batch_size(self) -> int:
-        """Return the leading dimension shared by batched fields.
+        """Leading dimension shared by batched fields.
 
         The size is read from the first leaf of the first field listed in
         ``fields_with_batch``. Call :meth:`check` when you need to verify that
