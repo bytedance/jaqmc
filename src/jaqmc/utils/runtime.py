@@ -7,9 +7,10 @@ import logging
 import sys
 import time
 from dataclasses import field
-from typing import Literal
+from typing import Literal, Self
 
 import jax
+from jax._src import clusters
 
 from jaqmc.utils.config import configurable_dataclass
 
@@ -128,14 +129,17 @@ class DistributedConfig:
     """Configuration for initializing JAX distributed runtime.
 
     Args:
-        coordinator_address: IP address and port of the coordinator process
-            (for example ``192.168.1.10:1234``).
-        num_processes: Total number of processes in the distributed run.
+        coordinator_address: IP address and port of process 0, the coordinator
+            (for example ``192.168.1.10:1234``). Auto-detected under SLURM and
+            Open MPI.
+        num_processes: Total number of processes across all machines.
+            Auto-detected under SLURM and Open MPI.
         process_id: ID of the current process (``0`` to ``num_processes - 1``).
-        initialization_timeout: Timeout in seconds for distributed runtime
-            initialization.
-        wait_second_before_connect: Seconds to wait before non-master processes
-            connect to the coordinator.
+            Auto-detected under SLURM and Open MPI.
+        initialization_timeout: Timeout in seconds while waiting for all
+            processes to connect.
+        wait_second_before_connect: Seconds non-coordinator processes wait
+            before connecting, giving the coordinator time to start listening.
     """
 
     coordinator_address: str | None = None
@@ -143,6 +147,40 @@ class DistributedConfig:
     process_id: int = 0
     initialization_timeout: int = 300
     wait_second_before_connect: float = 10.0
+
+    @classmethod
+    def from_env(cls) -> Self:
+        """Create a :class:`DistributedConfig` auto-detected from cluster env vars.
+
+        Inspects SLURM and Open MPI environment variables when present and falls
+        back to a local single-process configuration.
+
+        Returns:
+            A :class:`DistributedConfig` populated from the environment.
+        """
+        # Explicitly check only Open MPI and SLURM (rather than passing
+        # cluster_detection_method=None) so generic K8s/TPU probes do not run
+        # on single-node container jobs. initialization_timeout is part of the
+        # ClusterEnv interface for K8s/TPU DNS polling and is unused by OMPI/SLURM.
+        for detector in (clusters.OmpiCluster, clusters.SlurmCluster):
+            if detector.is_env_present():
+                coordinator_address, num_processes, process_id, _ = (
+                    clusters.ClusterEnv.auto_detect_unset_distributed_params(
+                        coordinator_address=None,
+                        num_processes=None,
+                        process_id=None,
+                        local_device_ids=None,
+                        cluster_detection_method=detector.name,
+                        initialization_timeout=None,
+                    )
+                )
+                if num_processes is not None and process_id is not None:
+                    return cls(
+                        coordinator_address=coordinator_address,
+                        num_processes=num_processes,
+                        process_id=process_id,
+                    )
+        return cls()
 
     def init_runtime(self) -> None:
         """Initialize JAX distributed runtime for multi-host training."""
@@ -160,9 +198,14 @@ class DistributedConfig:
                 self.wait_second_before_connect,
             )
             time.sleep(self.wait_second_before_connect)
+        # Disable JAX's built-in cluster auto-detection because from_env() already
+        # resolved the cluster parameters; otherwise, leaving local_device_ids=None
+        # causes JAX to restrict visible devices to a single GPU (SLURM_LOCALID /
+        # OMPI_COMM_WORLD_LOCAL_RANK) when running one process per multi-GPU node.
         jax.distributed.initialize(
             self.coordinator_address,
             num_processes=self.num_processes,
             process_id=self.process_id,
+            cluster_detection_method="deactivate",
             initialization_timeout=self.initialization_timeout,
         )

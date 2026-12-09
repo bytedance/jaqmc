@@ -30,31 +30,9 @@ CUDA_VISIBLE_DEVICES=0,2 jaqmc molecule train
 
 ## Multi-Host (Multi-Node) Training
 
-When a single machine isn't enough, you can spread the work across multiple machines. Each machine runs one JaQMC process, and they coordinate through JAX's distributed runtime. This is most useful when you need more GPUs than a single node has — additional machines add inter-node communication overhead (synchronizing gradients and statistics after every step), which can cancel out the speedup for systems that already fit on one machine.
+When a single machine isn't enough, you can spread the work across multiple machines. Each machine runs one JaQMC process, and they coordinate through JAX's distributed runtime. This is most useful when you need more GPUs than a single node has. Additional machines add inter-node communication overhead (synchronizing gradients and statistics after every step), which can cancel out the speedup for systems that already fit on one machine.
 
-### Setup
-
-Tell each process how to find the others via the `distributed.*` config keys:
-
-```yaml
-distributed:
-  coordinator_address: "192.168.1.10:1234"  # IP:port of process 0
-  num_processes: 4                           # total across all machines
-  process_id: 0                              # different on each machine
-```
-
-The same works from the CLI:
-
-```bash
-jaqmc molecule train \
-  distributed.coordinator_address=192.168.1.10:1234 \
-  distributed.num_processes=4 \
-  distributed.process_id=0
-```
-
-Multi-host mode activates only when `distributed.coordinator_address` is set and `distributed.num_processes > 1`. See [Distributed runtime (`distributed.*`)](runtime-configuration.md#distributed-runtime-distributed) for the full list of `distributed.*` keys, defaults, and connection timeout options.
-
-`batch_size` must be divisible by the total number of JAX devices (`num_processes * local_device_count`, raising `ValueError` otherwise). Each process gets `batch_size / num_processes` walkers, which are then [split further across its local GPUs](#how-walkers-are-distributed).
+`workflow.batch_size` is still the total number of walkers across the entire run and must be divisible by the total number of JAX devices (`num_processes * local_device_count`, raising `ValueError` otherwise). Each process gets `batch_size / num_processes` walkers, which are then [split further across its local GPUs](#how-walkers-are-distributed).
 
 ### Shared storage
 
@@ -64,7 +42,10 @@ During a save, JaQMC gathers the full state from all processes, and process 0 wr
 
 Molecule and solid runs also read an input file at startup: the orbital reference (`reference.npz`). Like the checkpoint file, it must be readable from every node; if the reference is auto-generated, process 0 runs the solver while the other processes wait and then read the resulting file. The [molecule](../systems/molecule/reference.md) and [solid](../systems/solid/reference.md) reference pages give the details.
 
+(launching-on-clusters)=
 ## Launching on Clusters
+
+Under SLURM (`srun`) or Open MPI (`mpirun`), JaQMC detects the coordinator address, total process count, and process ID from the launcher's environment variables automatically, so no `distributed.*` flags are needed.
 
 ### SLURM
 
@@ -78,42 +59,28 @@ A typical `sbatch` script for 2 nodes with 4 GPUs each. We run one JaQMC process
 #SBATCH --gpus-per-node=4
 #SBATCH --time=04:00:00
 
-# First node in the allocation becomes the coordinator
-MASTER_ADDR=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n1)
-MASTER_PORT=29500
-
-srun jaqmc molecule train --yml my_system.yml \
-  distributed.coordinator_address="${MASTER_ADDR}:${MASTER_PORT}" \
-  distributed.num_processes="${SLURM_NTASKS}" \
-  distributed.process_id="${SLURM_PROCID}"
+srun jaqmc molecule train --yml my_system.yml
 ```
 
 ```{note}
-The script above uses `--ntasks-per-node=1`, so each SLURM task is one JaQMC process that sees all GPUs on its node. If your cluster requires one task per GPU instead, set `--ntasks-per-node` to the GPU count and use `CUDA_VISIBLE_DEVICES` to give each task its own GPU.
+The script above uses `--ntasks-per-node=1`, so each SLURM task is one JaQMC process that sees all GPUs on its node. If your cluster requires one task per GPU instead, set `--ntasks-per-node` to the GPU count and bind each task to a single GPU (for example with `--gpus-per-task=1` or `CUDA_VISIBLE_DEVICES`).
 ```
 
-### MPI
+### Open MPI
 
-With Open MPI, you can use `$OMPI_COMM_WORLD_RANK` for the process ID:
+With Open MPI, pass a hostfile listing the allocated nodes and `-N 1` to launch one JaQMC process per node:
 
 ```bash
-# hosts.txt lists the allocated nodes, one per line
-MASTER_ADDR=$(head -1 hosts.txt)
-
-mpirun -np 4 --hostfile hosts.txt -x MASTER_ADDR bash -c '
-  jaqmc molecule train --yml my_system.yml \
-    distributed.coordinator_address="${MASTER_ADDR}:29500" \
-    distributed.num_processes=4 \
-    distributed.process_id=$OMPI_COMM_WORLD_RANK
-'
+# hosts.txt lists the 2 allocated nodes, one per line
+mpirun -np 2 -N 1 --hostfile hosts.txt jaqmc molecule train --yml my_system.yml
 ```
 
 ### Manual launch
 
-If you don't have a cluster manager, run the command on each machine yourself with a different `process_id`:
+If you are not using SLURM or Open MPI, run the command on each machine yourself and pass the `distributed.*` keys (see <project:#distributed-runtime>) so the processes can find each other:
 
 ```bash
-# Machine 0
+# Machine 0 (coordinator at 192.168.1.10)
 jaqmc molecule train --yml my_system.yml \
   distributed.coordinator_address=192.168.1.10:1234 \
   distributed.num_processes=2 \
@@ -148,9 +115,7 @@ jax:
   default_matmul_precision: highest
 
 distributed:
-  coordinator_address: 192.168.1.10:1234
-  num_processes: 2
-  process_id: 1
+  wait_second_before_connect: 5.0
 ```
 
 JAX requires distributed initialization to happen before process- or device-dependent runtime setup. In JaQMC, {meth}`~jaqmc.workflow.Workflow.initialize_runtime` applies logging and JAX-global flags first, then initializes the distributed runtime so that all startup settings apply before any device-dependent setup.

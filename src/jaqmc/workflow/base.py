@@ -74,7 +74,7 @@ class Workflow:
     config: WorkflowConfig = Field(default_factory=WorkflowConfig, alias="workflow")
     logging: LoggingConfig = field(default_factory=LoggingConfig)
     jax: JaxConfig = field(default_factory=JaxConfig)
-    distributed: DistributedConfig = field(default_factory=DistributedConfig)
+    distributed: DistributedConfig = field(default_factory=DistributedConfig.from_env)
 
     @property
     def citations(self) -> set[citations.Citation]:
