@@ -45,6 +45,19 @@ jax:
   compilation_cache_dir: /shared/jaqmc/jit_cache
 ```
 
+Remote backends are optional dependencies. From a source checkout, the `hdfs`
+extra installs PyArrow and the `s3` extra installs s3fs:
+
+```bash
+uv sync --extra hdfs            # hdfs:// storage
+uv sync --extra s3              # s3:// storage
+uv sync --extra hdfs --extra s3  # Both backends
+```
+
+HDFS also requires a Hadoop installation with `libhdfs`, a JVM, and the cluster's
+Hadoop configuration available at runtime. S3 requires credentials with access
+to the target bucket, supplied through the standard AWS credential providers.
+
 Entries are partitioned into subdirectories by JAX version, device kind, device
 count, and process count. Runs rescheduled across GPU models or node counts
 preload only the matching environment's entries and reuse earlier buckets when
@@ -58,8 +71,9 @@ provides cross-directory sharing.
 {cfgkey}`jax.enable_compilation_cache <guide-runtime-configuration-cfg-jax-enable-compilation-cache>`
 controls persistent caching. `jax.enable_compilation_cache=false` disables it
 without creating, reading, or writing cache directories. `--dry-run` also
-performs no cache I/O. Storage failures produce warnings and leave the workflow
-running with ordinary JIT compilation.
+performs no cache I/O. Missing backend dependencies or storage failures produce
+warnings and leave the workflow running with ordinary JIT compilation. An
+unavailable backend means no cache persistence to that storage.
 
 `JAX_ENABLE_COMPILATION_CACHE` and `JAX_COMPILATION_CACHE_DIR` supply defaults
 unless overridden in YAML or on the CLI. JAX's native `JAX_*` environment
