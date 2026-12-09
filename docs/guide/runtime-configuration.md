@@ -30,10 +30,14 @@ drop to reduced-precision TensorFloat-32 (TF32).
    :prefix: jax
 ```
 
+(distributed-runtime)=
 ## Distributed runtime (`distributed.*`)
 
-Use `distributed.*` only for multi-host runs. For launch examples and cluster
-setup notes, see <project:multi-device.md>.
+Under SLURM (`srun`) or Open MPI (`mpirun`), `coordinator_address`,
+`num_processes`, and `process_id` are detected automatically from the cluster
+environment. Set `distributed.*` only when launching manually across machines
+or overriding a detected value. For launch examples and cluster setup notes,
+see <project:multi-device.md>.
 
 ```{eval-rst}
 .. config-defaults:: jaqmc.utils.runtime.DistributedConfig

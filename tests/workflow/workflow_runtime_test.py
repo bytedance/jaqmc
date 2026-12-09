@@ -38,6 +38,7 @@ def test_initialize_runtime_initializes_distributed(mocker):
         "127.0.0.1:1234",
         num_processes=2,
         process_id=0,
+        cluster_detection_method="deactivate",
         initialization_timeout=300,
     )
 
