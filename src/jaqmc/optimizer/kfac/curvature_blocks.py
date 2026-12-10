@@ -11,7 +11,7 @@
 
 """Define and register custom KFAC blocks.
 
-As elaborated in `complex_support.py`, we should update the estimation of curvatures to
+As elaborated in `tracer.py`, we should update the estimation of curvatures to
 support complex numbers.
 """
 

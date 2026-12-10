@@ -12,11 +12,6 @@ from typing import Literal, Self
 import jax
 from jax._src import clusters
 
-from jaqmc.utils.compilation_cache import (
-    default_compilation_cache_dir,
-    default_compilation_cache_enabled,
-    set_compilation_cache_enabled,
-)
 from jaqmc.utils.config import configurable_dataclass
 
 logger = logging.LoggerAdapter(
@@ -124,10 +119,14 @@ class JaxConfig:
     )
 
     enable_compilation_cache: bool = field(
-        default_factory=default_compilation_cache_enabled
+        default_factory=lambda: bool(jax.config.values["jax_enable_compilation_cache"])
     )
     compilation_cache_dir: str | None = field(
-        default_factory=default_compilation_cache_dir
+        default_factory=lambda: (
+            str(value)
+            if (value := jax.config.values["jax_compilation_cache_dir"])
+            else None
+        )
     )
 
     def apply(self) -> None:
@@ -141,7 +140,7 @@ class JaxConfig:
                 "jax_default_matmul_precision", self.default_matmul_precision
             )
 
-        set_compilation_cache_enabled(self.enable_compilation_cache)
+        jax.config.update("jax_enable_compilation_cache", self.enable_compilation_cache)
 
 
 @configurable_dataclass

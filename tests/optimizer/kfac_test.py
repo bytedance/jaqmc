@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, cast
 
 import flax.linen as nn
@@ -21,9 +22,9 @@ from jaqmc.app.molecule.data import MoleculeData
 from jaqmc.app.molecule.wavefunction.ferminet import FermiNetWavefunction
 from jaqmc.app.molecule.wavefunction.lapnet import LapNetWavefunction
 from jaqmc.data import BatchedData
-from jaqmc.optimizer.kfac.complex_support import patch_block_diagonal_curvature
 from jaqmc.optimizer.kfac.curvature_blocks import make_tag_to_block_ctor
 from jaqmc.optimizer.kfac.tag_registration import make_graph_patterns
+from jaqmc.optimizer.kfac.tracer import patch_block_diagonal_curvature
 from jaqmc.utils.wiring import wire
 from jaqmc.wavefunction.output.envelope import Envelope, EnvelopeType
 
@@ -747,7 +748,7 @@ from pathlib import Path
 import jax
 import jax.numpy as jnp
 import kfac_jax
-from jaqmc.optimizer.kfac.complex_support import patch_block_diagonal_curvature
+from jaqmc.optimizer.kfac.tracer import patch_block_diagonal_curvature
 from jaqmc.optimizer.kfac.curvature_blocks import make_tag_to_block_ctor
 jax.config.update("jax_default_matmul_precision", "float32")
 
@@ -787,26 +788,36 @@ Path(sys.argv[1]).write_text(json.dumps({
 """
 
 
-def test_kfac_lowering_is_identical_across_fresh_processes(tmp_path):
+def test_kfac_lowering_is_identical_across_fresh_processes(tmp_path: Path) -> None:
+    processes: list[tuple[subprocess.Popen[str], Path]] = []
     outputs = []
-    for seed in ("0", "17"):
-        path = tmp_path / f"kfac-{seed}.json"
-        subprocess.run(
-            [sys.executable, "-c", _KFAC_LOWER_SCRIPT, str(path)],
-            env={
-                **os.environ,
-                "PYTHONHASHSEED": seed,
-                "JAX_PLATFORMS": "cpu",
-                "CUDA_VISIBLE_DEVICES": "",
-                "JAX_ENABLE_X64": "0",
-                "JAX_DISABLE_JIT": "0",
-            },
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=120,
-        )
-        outputs.append(json.loads(path.read_text()))
+    try:
+        for seed in ("0", "17"):
+            path = tmp_path / f"kfac-{seed}.json"
+            process = subprocess.Popen(
+                [sys.executable, "-c", _KFAC_LOWER_SCRIPT, str(path)],
+                env={
+                    **os.environ,
+                    "PYTHONHASHSEED": seed,
+                    "JAX_PLATFORMS": "cpu",
+                    "CUDA_VISIBLE_DEVICES": "",
+                    "JAX_ENABLE_X64": "0",
+                    "JAX_DISABLE_JIT": "0",
+                },
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            processes.append((process, path))
+        for process, path in processes:
+            _, stderr = process.communicate(timeout=120)
+            assert process.returncode == 0, stderr
+            outputs.append(json.loads(path.read_text()))
+    finally:
+        for process, _ in processes:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
     for mode in ("real", "complex"):
         assert "stablehlo.dot_general" in outputs[0][mode]
         assert outputs[0][mode] == outputs[1][mode]

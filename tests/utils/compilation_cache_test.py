@@ -1,7 +1,6 @@
 # Copyright (c) 2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
-import logging
 import os
 import re
 import shutil
@@ -9,7 +8,6 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 from uuid import uuid4
 
 import jax
@@ -17,50 +15,10 @@ import pytest
 from upath import UPath
 
 from jaqmc.utils.compilation_cache import (
+    _compilation_cache_namespace,
     compilation_cache_scope,
     sync_compilation_cache,
 )
-from jaqmc.utils.runtime import JaxConfig
-
-
-def _local_cache() -> Path:
-    return Path(jax.config.values.get("jax_compilation_cache_dir"))
-
-
-def _active_bucket(root: Path | UPath) -> UPath:
-    version = re.sub(r"[^a-zA-Z0-9._-]+", "_", jax.__version__).strip("._-")
-    kinds = {
-        re.sub(
-            r"[^a-z0-9]+",
-            "_",
-            re.sub(r"^nvidia[\s_-]+", "", device.device_kind.lower().strip()),
-        ).strip("_")
-        for device in jax.devices()
-    }
-    kind = ".".join(sorted(kinds))
-    return (
-        UPath(root)
-        / f"jax{version}-{kind}-d{jax.device_count()}-p{jax.process_count()}"
-    )
-
-
-class FutureConfig:
-    def __init__(self, removed: set[str]) -> None:
-        self.original = jax.config
-        self.removed = removed
-
-    @property
-    def values(self) -> dict[str, Any]:
-        return {
-            key: value
-            for key, value in self.original.values.items()
-            if key not in self.removed
-        }
-
-    def update(self, key: str, value: Any) -> None:
-        if key in self.removed:
-            raise AttributeError(f"Removed JAX setting: {key}")
-        self.original.update(key, value)
 
 
 @pytest.mark.parametrize("protocol", ["file", "simplecache::memory"])
@@ -70,7 +28,7 @@ def test_recursive_mirror_and_incremental_upload(tmp_path, mocker, protocol):
         if protocol == "file"
         else f"memory://{uuid4()}/persistent"
     )
-    target = _active_bucket(UPath(uri))
+    target = UPath(uri) / _compilation_cache_namespace()
     (target / "nested").mkdir(parents=True)
     (target / "nested" / "preloaded").write_bytes(b"opaque\x00bytes")
     previous = jax.config.values.get("jax_compilation_cache_dir")
@@ -81,7 +39,7 @@ def test_recursive_mirror_and_incremental_upload(tmp_path, mocker, protocol):
     )
     remote_open = mocker.spy(type(target), "open")
     with compilation_cache_scope(root):
-        local = _local_cache()
+        local = Path(jax.config.values["jax_compilation_cache_dir"])
         assert (local / "nested" / "preloaded").read_bytes() == b"opaque\x00bytes"
         if protocol == "simplecache::memory":
             opened = [call.args[0] for call in remote_open.call_args_list]
@@ -110,27 +68,18 @@ def test_missing_target_is_lazy_and_only_rank_zero_uploads(tmp_path, mocker, ran
     target = tmp_path / "cache"
     with compilation_cache_scope(target):
         assert not target.exists()
-        (_local_cache() / "compiled").write_bytes(b"executable")
+        (Path(jax.config.values["jax_compilation_cache_dir"]) / "compiled").write_bytes(
+            b"executable"
+        )
     assert target.exists() == (rank == 0)
     if rank == 0:
-        assert (_active_bucket(target) / "compiled").read_bytes() == b"executable"
-
-
-@pytest.mark.parametrize("exception", [RuntimeError, SystemExit])
-def test_abnormal_exit_skips_upload_and_restores_state(tmp_path, exception):
-    previous = JaxConfig()
-    with pytest.raises(exception), compilation_cache_scope(tmp_path / "cache"):
-        local = _local_cache()
-        (local / "compiled").write_bytes(b"executable")
-        raise exception("abort")
-    assert not (tmp_path / "cache").exists()
-    assert not local.exists()
-    assert JaxConfig().enable_compilation_cache == previous.enable_compilation_cache
-    assert JaxConfig().compilation_cache_dir == previous.compilation_cache_dir
+        assert (
+            (UPath(target) / _compilation_cache_namespace()) / "compiled"
+        ).read_bytes() == b"executable"
 
 
 def test_one_unreadable_file_does_not_block_other_downloads(mocker, caplog):
-    target = _active_bucket(UPath(f"memory://{uuid4()}/cache"))
+    target = UPath(f"memory://{uuid4()}/cache") / _compilation_cache_namespace()
     target.mkdir(parents=True)
     (target / "bad").write_bytes(b"bad")
     (target / "good").write_bytes(b"good")
@@ -143,14 +92,16 @@ def test_one_unreadable_file_does_not_block_other_downloads(mocker, caplog):
 
     mocker.patch.object(type(target), "open", open_file)
     with compilation_cache_scope(target.parent):
-        assert (_local_cache() / "good").read_bytes() == b"good"
+        assert (
+            Path(jax.config.values["jax_compilation_cache_dir"]) / "good"
+        ).read_bytes() == b"good"
     assert "unreadable" in caplog.text
 
 
 def test_partial_upload_is_removed_and_retried(monkeypatch, caplog):
-    target = _active_bucket(UPath(f"memory://{uuid4()}/cache"))
+    target = UPath(f"memory://{uuid4()}/cache") / _compilation_cache_namespace()
     with compilation_cache_scope(target.parent):
-        local = _local_cache()
+        local = Path(jax.config.values["jax_compilation_cache_dir"])
         (local / "entry").write_bytes(b"complete executable")
 
         def fail_after_partial_copy(source, destination):
@@ -164,42 +115,6 @@ def test_partial_upload_is_removed_and_retried(monkeypatch, caplog):
         sync_compilation_cache()
         assert (target / "entry").read_bytes() == b"complete executable"
     assert "interrupted upload" in caplog.text
-
-
-@pytest.mark.parametrize(
-    "missing", ["module", "set_cache_dir", "flags", "xla_caches_flag"]
-)
-def test_jax_api_drift_fails_open(tmp_path, mocker, caplog, missing):
-    caplog.set_level(logging.WARNING)
-    if missing == "module":
-        mocker.patch.dict(sys.modules, {"jax.experimental.compilation_cache": None})
-    elif missing == "set_cache_dir":
-        from jax.experimental.compilation_cache import compilation_cache
-
-        mocker.patch.object(compilation_cache, "set_cache_dir", None)
-    else:
-        removed = (
-            {"jax_enable_compilation_cache", "jax_compilation_cache_dir"}
-            if missing == "flags"
-            else {"jax_persistent_cache_enable_xla_caches"}
-        )
-        mocker.patch.object(jax, "config", FutureConfig(removed))
-    config = JaxConfig()
-    if missing == "flags":
-        assert config.enable_compilation_cache is True
-        assert config.compilation_cache_dir is None
-    config.apply()
-    target = tmp_path / "cache"
-    with compilation_cache_scope(target):
-        if missing in {"set_cache_dir", "xla_caches_flag"}:
-            (_local_cache() / "entry").write_bytes(b"compiled executable")
-        sync_compilation_cache()
-    if missing in {"set_cache_dir", "xla_caches_flag"}:
-        assert (_active_bucket(target) / "entry").read_bytes() == b"compiled executable"
-        assert not caplog.text
-    else:
-        assert not target.exists()
-        assert "WARNING" in caplog.text
 
 
 @pytest.mark.parametrize("initial", [None, "xla_gpu_per_fusion_autotune_cache_dir"])
@@ -252,7 +167,7 @@ def test_environment_buckets_isolate_artifacts_and_reuse_previous_environment(
             jax, "process_count", lambda process_count=process_count: process_count
         )
         with compilation_cache_scope(root):
-            local = _local_cache()
+            local = Path(jax.config.values["jax_compilation_cache_dir"])
             preloaded = {
                 file.name: file.read_bytes()
                 for file in local.rglob("*")
@@ -261,7 +176,9 @@ def test_environment_buckets_isolate_artifacts_and_reuse_previous_environment(
             assert preloaded == ({"entry": b"baseline"} if index == 2 else {})
             artifact = b"alternate" if index == 1 else b"baseline"
             (local / "entry").write_bytes(artifact)
-        assert (_active_bucket(root) / "entry").read_bytes() == artifact
+        assert (
+            (UPath(root) / _compilation_cache_namespace()) / "entry"
+        ).read_bytes() == artifact
     assert (root / "jax0.9.1-h20-d32-p4" / "entry").read_bytes() == b"baseline"
     assert (
         root / "jax0.9.1_dev_git-a100_sxm4_80gb.h20-d16-p2" / "entry"

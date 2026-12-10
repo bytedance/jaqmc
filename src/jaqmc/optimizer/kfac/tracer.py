@@ -3,49 +3,19 @@
 
 # Copyright 2022 DeepMind Technologies Limited.
 
-r"""Make kfac_jax be able to handle stochastic reconfiguration.
+"""Patch KFAC tracing for complex wavefunctions and deterministic compilation.
 
-The KFAC algorithm itself is only applicable with real-valued outputs. But it
-can be used to calculate the S matrix in stochastic reconfiguration method:
+The patch to ``kfac_jax._src.tracer._layer_tag_vjp`` handles real-to-complex
+VJPs for complex wavefunctions in stochastic reconfiguration. Real and
+imaginary components are differentiated separately, preserving complex
+Jacobian information for the curvature estimate and real parameter updates.
 
-    S_{ij} = \langle
-        \frac{\partial \log \psi^*}{\partial \theta_i}
-        \frac{\partial \log \psi}{\partial \theta_j}
-    \rangle
+Tagged auxiliary values use ``_OrderedVarMap`` and first-appearance variable
+ordering via ``dict.fromkeys``. This avoids set and identity-based traversal
+order so real and complex KFAC models lower to identical StableHLO across
+processes, allowing compatible persistent JIT cache entries to be reused.
 
-We only show the uncentered version for simplicity. After that, the parameters
-($\theta$) will be updated following:
-
-    \delta \theta = - Re[S]^{-1} Re[f]
-
-where $f$ is the gradient of the loss function (total energy). The reason why we
-are using $Re$ for $S$ and $f$ is that the parameter updates must be real. See
-"Complex neural networks" paragraph of https://doi.org/10.1038/s41567-024-02566-1
-[Nat. Phys. 20, 1476-1481 (2024)].
-
-The above process is pretty much similar to the natural gradient decent (NGD).
-In NGD, the gradients are pre-conditioned with the Fisher information matrix (FIM).
-The first type of emperical FIM is defined as (following arXiv.2507.05127):
-
-    \begin{aligned}
-        F(\theta)=\frac{1}{N} \sum_n & (\mathrm{J}_{\theta} f_n)^{\top} \\
-            & \mathbb{E}_{r(y \mid f_n)}[(-\nabla_{f_n} \log r(y \mid f_n)) \\
-            & \quad(-\nabla_{f_n} \log r(y \mid f_n))^{\top}] \\
-            & \mathrm{J}_{\theta} f_n
-    \end{aligned}
-
-After setting the entire $\mathbb{E}_{r(y \mid f_n)}[...]$ part as an constant and
-setting $f_n$ as $\psi(x)$ (right) and $\psi^*(x)$ (left), the FIM will exactly become
-the S matrix. It's easy to set the expectation part as an constant by using Gaussian
-distribution (`register_normal_predictive_distribution` provided by kfac_jax). However,
-setting $f_n$ as the complex wavefunction is a little bit tricky, as kfac_jax is written
-for real-valued functions.
-
-The key problem we need to solve is VJP for function with real inputs and complex
-outputs. Reverse-mode autodiff (VJP) is used to calculate the Jacobian of outputs
-$f$ with respect to the parameters of each layer. See `vjp_rc_with_aux` for details.
-
-Setting the left one $f_n$ as $\psi^*(x)$ is handled in curvature_tags_and_blocks.py.
+Complex curvature blocks are defined in ``curvature_blocks.py``.
 """
 
 from collections.abc import Callable, Iterable, Sequence

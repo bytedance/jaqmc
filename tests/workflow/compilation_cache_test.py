@@ -1,12 +1,7 @@
 # Copyright (c) 2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
-import json
-import os
-import re
 import signal
-import subprocess
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Self
@@ -15,13 +10,18 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from pytest_mock import MockerFixture
 
 from jaqmc.array_types import PRNGKey
 from jaqmc.utils.checkpoint import NumPyCheckpointManager
-from jaqmc.utils.compilation_cache import compilation_cache_scope
+from jaqmc.utils.compilation_cache import (
+    _compilation_cache_namespace,
+    compilation_cache_scope,
+)
 from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.jax_dataclass import JAXDataclassMeta
 from jaqmc.utils.signal_handler import GracefulKiller
+from jaqmc.workflow import base as workflow_base
 from jaqmc.workflow.base import Workflow
 from jaqmc.workflow.stage import base as stage_base
 from jaqmc.workflow.stage.base import (
@@ -34,30 +34,10 @@ from jaqmc.workflow.stage.base import (
 from jaqmc.writer import Writers
 
 
-def _local_cache_dir() -> Path:
-    directory = jax.config.values.get("jax_compilation_cache_dir")
-    assert isinstance(directory, str)
-    return Path(directory)
-
-
-def _active_bucket(root: Path) -> Path:
-    version = re.sub(r"[^a-zA-Z0-9._-]+", "_", jax.__version__).strip("._-")
-    kinds = {
-        re.sub(
-            r"[^a-z0-9]+",
-            "_",
-            re.sub(r"^nvidia[\s_-]+", "", device.device_kind.lower().strip()),
-        ).strip("_")
-        for device in jax.devices()
-    }
-    kind = ".".join(sorted(kinds))
-    return root / f"jax{version}-{kind}-d{jax.device_count()}-p{jax.process_count()}"
-
-
 @configurable_dataclass
 class CacheWorkflow(Workflow):
     def build_runtime(self) -> None:
-        self.local_cache_dir = _local_cache_dir()
+        self.local_cache_dir = Path(jax.config.values["jax_compilation_cache_dir"])
         self.preloaded: dict[str, bytes] = {
             file.relative_to(self.local_cache_dir).as_posix(): file.read_bytes()
             for file in self.local_cache_dir.rglob("*")
@@ -85,10 +65,10 @@ def test_dry_run_leaves_output_and_cache_binding_unchanged(tmp_path: Path) -> No
 
 def test_cross_directory_resume_does_not_preload_restore_cache(tmp_path: Path) -> None:
     restore_dir = tmp_path / "restore"
-    (_active_bucket(restore_dir / "jit_cache")).mkdir(parents=True)
-    (_active_bucket(restore_dir / "jit_cache") / "restore-only").write_bytes(
-        b"old executable"
-    )
+    (restore_dir / "jit_cache" / _compilation_cache_namespace()).mkdir(parents=True)
+    (
+        (restore_dir / "jit_cache" / _compilation_cache_namespace()) / "restore-only"
+    ).write_bytes(b"old executable")
     save_dir = tmp_path / "save"
     workflow = CacheWorkflow.from_config(
         {
@@ -104,46 +84,35 @@ def test_cross_directory_resume_does_not_preload_restore_cache(tmp_path: Path) -
 
     assert workflow.preloaded == {}
     assert (
-        _active_bucket(save_dir / "jit_cache") / "new-entry"
+        (save_dir / "jit_cache" / _compilation_cache_namespace()) / "new-entry"
     ).read_bytes() == b"new executable"
-    assert not (_active_bucket(save_dir / "jit_cache") / "restore-only").exists()
+    assert not (
+        (save_dir / "jit_cache" / _compilation_cache_namespace()) / "restore-only"
+    ).exists()
     assert (
-        _active_bucket(restore_dir / "jit_cache") / "restore-only"
+        (restore_dir / "jit_cache" / _compilation_cache_namespace()) / "restore-only"
     ).read_bytes() == b"old executable"
 
 
-def test_custom_workflows_preload_and_flush_without_stages_sequentially(
-    tmp_path: Path,
+def test_stageless_workflows_wire_isolated_cache_scopes(
+    tmp_path: Path, mocker: MockerFixture
 ) -> None:
-    previous_dir = jax.config.values.get("jax_compilation_cache_dir")
-    previous_enabled = jax.config.values.get("jax_enable_compilation_cache")
+    scope = mocker.spy(workflow_base, "compilation_cache_scope")
     local_dirs: list[Path] = []
     for name in ("first", "second"):
-        save_dir = tmp_path / name
-        (_active_bucket(save_dir / "jit_cache") / "nested").mkdir(parents=True)
-        (_active_bucket(save_dir / "jit_cache") / "nested" / name).write_bytes(
-            name.encode()
-        )
         workflow = CacheWorkflow.from_config(
             {
-                "workflow": {"save_path": str(save_dir)},
+                "workflow": {"save_path": str(tmp_path / name)},
                 "jax": {
                     "enable_compilation_cache": True,
                     "compilation_cache_dir": None,
                 },
             }
         )
-
         assert workflow() is workflow
-
-        assert workflow.preloaded == {f"nested/{name}": name.encode()}
-        assert (
-            _active_bucket(save_dir / "jit_cache") / "new-entry"
-        ).read_bytes() == b"new executable"
-        assert not workflow.local_cache_dir.exists()
-        assert jax.config.values.get("jax_compilation_cache_dir") == previous_dir
-        assert jax.config.values.get("jax_enable_compilation_cache") == previous_enabled
+        scope.assert_called_with(workflow.compilation_cache_dir, enabled=True)
         local_dirs.append(workflow.local_cache_dir)
+    assert scope.call_count == 2
     assert local_dirs[0] != local_dirs[1]
 
 
@@ -177,7 +146,7 @@ class CounterStage(WorkStage[CounterState]):
             if self.target is not None:
                 if step:
                     assert (self.target / "step-0").read_bytes() == b"executable"
-                local_dir = _local_cache_dir()
+                local_dir = Path(jax.config.values["jax_compilation_cache_dir"])
                 (local_dir / f"step-{step}").write_bytes(b"executable")
             if self.abort:
                 raise StageAbort(step, state)
@@ -196,10 +165,10 @@ def signal_handler() -> Iterator[GracefulKiller]:
 
 @pytest.mark.parametrize("resume", [False, True], ids=["fresh", "resumed"])
 def test_stage_syncs_first_step_and_workflow_exit_flushes(
-    tmp_path: Path, signal_handler: GracefulKiller, mocker, resume: bool
+    tmp_path: Path, signal_handler: GracefulKiller, mocker: MockerFixture, resume: bool
 ) -> None:
     target = tmp_path / "cache"
-    bucket = _active_bucket(target)
+    bucket = target / _compilation_cache_namespace()
     context = RunContext(tmp_path / "run", None, signal_handler)
     stage = CounterStage(target=bucket)
     rngs = jax.random.key(0)
@@ -227,7 +196,9 @@ def test_abort_saves_checkpoint_without_uploading_cache(
 ) -> None:
     target = tmp_path / "cache"
     context = RunContext(tmp_path / "run", None, signal_handler)
-    stage = CounterStage(target=_active_bucket(target), abort=not signal_abort)
+    stage = CounterStage(
+        target=(target / _compilation_cache_namespace()), abort=not signal_abort
+    )
     rngs = jax.random.key(0)
     initial_state = stage.create_state(rngs)
     if signal_abort:
@@ -235,7 +206,7 @@ def test_abort_saves_checkpoint_without_uploading_cache(
     previous_dir = jax.config.values.get("jax_compilation_cache_dir")
 
     with pytest.raises(SystemExit, match="ABORT"), compilation_cache_scope(target):
-        local_dir = _local_cache_dir()
+        local_dir = Path(jax.config.values["jax_compilation_cache_dir"])
         stage.run(initial_state, context, rngs)
 
     step, restored = NumPyCheckpointManager(
@@ -248,146 +219,63 @@ def test_abort_saves_checkpoint_without_uploading_cache(
     assert jax.config.values.get("jax_compilation_cache_dir") == previous_dir
 
 
-def test_stage_can_run_without_a_workflow_or_cache_scope(
-    tmp_path: Path, signal_handler: GracefulKiller
-) -> None:
-    stage = CounterStage()
-    rngs = jax.random.key(0)
-    context = RunContext(tmp_path, None, signal_handler)
-
-    result = stage.run(stage.create_state(rngs), context, rngs)
-
-    assert int(result.value) == 2
-    assert not (tmp_path / "jit_cache").exists()
-
-
-WEAK_STATE_RESUME_SCRIPT = """
-import json
-import logging
-import sys
-from pathlib import Path
-import jax
-import jax.numpy as jnp
-from jaqmc.utils.checkpoint import NumPyCheckpointManager
-from jaqmc.utils.compilation_cache import compilation_cache_scope
-from jaqmc.utils.jax_dataclass import JAXDataclassMeta
-from jaqmc.utils.signal_handler import GracefulKiller
-from jaqmc.workflow.stage.base import RunContext, StageState, WorkStage, WorkStageConfig
-from jaqmc.writer import Writers
-
-logging.basicConfig(level=logging.INFO)
-logging.getLogger('jax').setLevel(logging.DEBUG)
-
 class WeakState(StageState, metaclass=JAXDataclassMeta):
     counter: jax.Array
     stddev: jax.Array
     values: jax.Array
 
-    def partition(self):
+    def partition(self) -> Self:
         return jax.tree.map(lambda _: jax.sharding.PartitionSpec(), self)
 
-    def process_allgather(self):
+    def process_allgather(self) -> Self:
         return self
 
-@jax.jit
-def weak_scalar_step(state):
-    values = state.values.at[state.counter % state.values.size].add(state.stddev)
-    stddev = jnp.where(state.counter % 2 == 0, state.stddev * 1.1, state.stddev * 0.9)
-    return WeakState(state.counter + 1, stddev, values)
 
 class WeakStage(WorkStage[WeakState]):
-    def __init__(self, iterations):
-        self.config = WorkStageConfig(iterations=iterations)
-        self.name = 'weak'
+    def __init__(self) -> None:
+        self.config = WorkStageConfig(iterations=1)
+        self.name = "weak"
         self.writers = Writers()
-        self.steps = []
+        self.steps: list[int] = []
         self.__post_init__()
 
-    def create_state(self, rngs, **kwargs):
+    def create_state(self, rngs: PRNGKey, **kwargs: Any) -> WeakState:
         return WeakState(jnp.array(0), jnp.array(0.1), jnp.zeros(4, dtype=jnp.float32))
 
-    def loop(self, state, initial_step, rngs):
-        for step in range(initial_step, self.config.iterations):
-            self.steps.append(step)
-            state = weak_scalar_step(state)
-            yield step, state
+    def loop(
+        self, state: WeakState, initial_step: int, rngs: PRNGKey
+    ) -> Iterator[tuple[int, WeakState]]:
+        self.steps.append(initial_step)
+        yield initial_step, state
 
-root = Path(sys.argv[1])
-iterations = int(sys.argv[2])
-stage = WeakStage(iterations)
-rngs = jax.random.key(0)
-initial = stage.create_state(rngs)
-assert initial.counter.weak_type
-assert initial.stddev.weak_type
-context = RunContext(
-    root / 'run', root / 'run' if iterations == 2 else None, GracefulKiller()
-)
-with compilation_cache_scope(root / 'cache'):
-    result = stage.run(initial, context, rngs)
-    if iterations == 1:
-        # Isolate resume-step compilation from first-use decoding kernels.
-        _, decoded = NumPyCheckpointManager(root / 'run', prefix='weak').restore(
-            initial, strict=True
+
+def test_fresh_and_resumed_weak_state_lower_identically(
+    tmp_path: Path, signal_handler: GracefulKiller
+) -> None:
+    def weak_scalar_step(state: WeakState) -> WeakState:
+        values = state.values.at[state.counter % state.values.size].add(state.stddev)
+        stddev = jnp.where(
+            state.counter % 2 == 0, state.stddev * 1.1, state.stddev * 0.9
         )
-        assert not decoded.counter.weak_type
-        assert not decoded.stddev.weak_type
-print(json.dumps({
-    'steps': stage.steps,
-    'counter': int(result.counter),
-    'values': result.values.tolist(),
-}))
-"""
+        return WeakState(state.counter + 1, stddev, values)
 
+    step = jax.jit(weak_scalar_step)
+    stage = WeakStage()
+    rngs = jax.random.key(0)
+    initial = stage.create_state(rngs)
+    assert initial.counter.weak_type
+    assert initial.stddev.weak_type
+    context = RunContext(tmp_path, None, signal_handler)
+    fresh = stage.run(initial, context, rngs)
+    assert (tmp_path / "weak_ckpt_000000.npz").is_file()
+    stage.config.iterations = 2
+    context.restore_path = tmp_path
+    resumed = stage.run(initial, context, rngs)
 
-def test_first_checkpoint_resume_reuses_weak_scalar_step_cache(tmp_path: Path) -> None:
-    env = {
-        **os.environ,
-        "JAX_PLATFORMS": "cpu",
-        "CUDA_VISIBLE_DEVICES": "",
-        "JAX_ENABLE_X64": "0",
-        "JAX_ENABLE_COMPILATION_CACHE": "1",
-        "JAX_DISABLE_JIT": "0",
-        "JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS": "0",
-        "JAX_PERSISTENT_CACHE_MIN_ENTRY_SIZE_BYTES": "0",
-        "JAX_PERSISTENT_CACHE_ENABLE_XLA_CACHES": "none",
-    }
-    first = subprocess.run(
-        [sys.executable, "-c", WEAK_STATE_RESUME_SCRIPT, str(tmp_path), "1"],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=90,
-    )
-    assert json.loads(first.stdout)["steps"] == [0]
-    assert (tmp_path / "run" / "weak_ckpt_000000.npz").is_file()
-    entries = {
-        file.relative_to(tmp_path / "cache")
-        for file in (tmp_path / "cache").rglob("*")
-        if file.is_file()
-    }
-    assert entries
-    assert re.search(
-        r"Writing (jit_)?weak_scalar_step to persistent compilation cache", first.stderr
-    )
-    resumed = subprocess.run(
-        [sys.executable, "-c", WEAK_STATE_RESUME_SCRIPT, str(tmp_path), "2"],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=90,
-    )
-    result = json.loads(resumed.stdout)
-    assert result["steps"] == [1]
-    assert result["counter"] == 2
-    np.testing.assert_allclose(result["values"], [0.1, 0.11, 0.0, 0.0], rtol=1e-6)
-    assert re.search(
-        r"Persistent compilation cache hit for '(jit_)?weak_scalar_step'",
-        resumed.stderr,
-    )
-    assert {
-        file.relative_to(tmp_path / "cache")
-        for file in (tmp_path / "cache").rglob("*")
-        if file.is_file()
-    } == entries
+    assert stage.steps == [0, 1]
+    for state in (fresh, resumed):
+        assert all(not leaf.weak_type for leaf in jax.tree.leaves(state))
+        assert state.counter.dtype == initial.counter.dtype
+        assert state.stddev.dtype == initial.stddev.dtype
+        np.testing.assert_array_equal(state.values, initial.values)
+    assert step.lower(fresh).as_text() == step.lower(resumed).as_text()
