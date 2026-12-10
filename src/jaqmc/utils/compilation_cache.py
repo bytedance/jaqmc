@@ -3,14 +3,12 @@
 
 """Fail-open persistent JAX cache backed by an opaque directory mirror."""
 
-import ctypes
 import logging
 import os
 import re
 import shutil
-import sys
 import time
-from collections.abc import Generator, Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -193,78 +191,11 @@ def _upload_cache_file(source: Path, destination: UPath) -> int | None:
     return source.stat().st_size
 
 
-class _DirectoryWatcher:
-    """Nonblocking Linux directory notifications for an opaque local cache."""
-
-    def __init__(self, directory: Path) -> None:
-        self.libc = ctypes.CDLL(None, use_errno=True)
-        self.libc.inotify_init1.argtypes = [ctypes.c_int]
-        self.libc.inotify_init1.restype = ctypes.c_int
-        self.libc.inotify_add_watch.argtypes = [
-            ctypes.c_int,
-            ctypes.c_char_p,
-            ctypes.c_uint32,
-        ]
-        self.libc.inotify_add_watch.restype = ctypes.c_int
-        self.fd: int = self.libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
-        if self.fd < 0:
-            raise OSError(ctypes.get_errno(), "Cannot create cache directory watcher")
-        try:
-            self.watch(directory)
-        except OSError:
-            self.close()
-            raise
-
-    def watch(self, directory: Path) -> None:
-        # Entry creation/removal/moves, write-close, and watched-directory removal.
-        mask = 0x100 | 0x200 | 0x40 | 0x80 | 0x8 | 0x400 | 0x800
-        if self.libc.inotify_add_watch(self.fd, os.fsencode(directory), mask) < 0:
-            raise OSError(ctypes.get_errno(), "Cannot watch cache directory", directory)
-
-    def changed(self) -> bool:
-        """Drain pending events, treating overflow and watch removal as changes.
-
-        Returns:
-            Whether any directory event was observed.
-        """
-        changed = False
-        for _ in range(32):
-            try:
-                if not os.read(self.fd, 65536):
-                    return True
-                changed = True
-            except BlockingIOError:
-                return changed
-        return True
-
-    def close(self) -> None:
-        if self.fd >= 0:
-            os.close(self.fd)
-            self.fd = -1
-
-
 @dataclass
 class _CacheMirror:
     target: UPath
     local: Path
     synced_files: set[str] = field(default_factory=set)
-    watcher: _DirectoryWatcher | None = field(default=None, init=False)
-    scanned: bool = field(default=False, init=False)
-
-    def __post_init__(self) -> None:
-        if sys.platform == "linux":
-            try:
-                self.watcher = _DirectoryWatcher(self.local)
-            except (AttributeError, OSError) as error:
-                logger.warning("Cannot watch local cache, using full scans: %s", error)
-
-    def close(self) -> None:
-        if self.watcher is not None:
-            try:
-                self.watcher.close()
-            except OSError as error:
-                logger.warning("Cannot close cache directory watcher: %s", error)
-            self.watcher = None
 
     def download(self) -> None:
         count, size = 0, 0
@@ -320,79 +251,36 @@ class _CacheMirror:
             size,
         )
 
-    def _scan_files(self) -> Iterator[Path]:
-        """Watch directories before enumerating their artifacts.
-
-        Yields:
-            Local cache files, excluding directory symlinks.
-        """
-        pending = [self.local]
-        complete = True
-        while pending:
-            directory = pending.pop()
-            try:
-                if self.watcher is not None:
-                    try:
-                        self.watcher.watch(directory)
-                    except OSError as error:
-                        logger.warning(
-                            "Cannot watch cache directory, using full scans: %s", error
-                        )
-                        self.close()
-                with os.scandir(directory) as entries:
-                    for entry in entries:
-                        if entry.is_dir(follow_symlinks=False):
-                            pending.append(Path(entry.path))
-                        elif entry.is_file():
-                            yield Path(entry.path)
-            except OSError as error:
-                complete = False
-                logger.warning("Cannot scan local compilation cache: %s", error)
-        self.scanned = complete
-
-    def _has_changes(self) -> bool:
-        """Poll notifications, falling back to scanning if they are unavailable.
-
-        Returns:
-            Whether a full scan is needed.
-        """
-        if self.watcher is None:
-            return True
-        try:
-            return self.watcher.changed()
-        except OSError as error:
-            logger.warning("Cannot poll cache watcher, using full scans: %s", error)
-            self.close()
-            return True
-
-    def upload(self, *, force: bool = False) -> None:
+    def upload(self) -> None:
         count, size = 0, 0
         started = time.monotonic()
-        failed = False
         try:
-            changed = self._has_changes()
-            if not force and self.scanned and not changed:
-                return
-            for source in self._scan_files():
-                relative = source.relative_to(self.local).as_posix()
-                if relative in self.synced_files:
-                    continue
-                try:
-                    uploaded_bytes = _upload_cache_file(source, self.target / relative)
-                    if uploaded_bytes is not None:
-                        count += 1
-                        size += uploaded_bytes
-                    self.synced_files.add(relative)
-                except Exception as error:
-                    failed = True
-                    logger.warning(
-                        "Cannot upload compilation cache %s: %s", source, error
-                    )
+
+            def scan_error(error: OSError) -> None:
+                logger.warning("Cannot scan local compilation cache: %s", error)
+
+            for directory, _, filenames in os.walk(self.local, onerror=scan_error):
+                for name in filenames:
+                    source = Path(directory) / name
+                    relative = source.relative_to(self.local).as_posix()
+                    if relative in self.synced_files:
+                        continue
+                    try:
+                        if not source.is_file():
+                            continue
+                        uploaded_bytes = _upload_cache_file(
+                            source, self.target / relative
+                        )
+                        if uploaded_bytes is not None:
+                            count += 1
+                            size += uploaded_bytes
+                        self.synced_files.add(relative)
+                    except Exception as error:
+                        logger.warning(
+                            "Cannot upload compilation cache %s: %s", source, error
+                        )
         except Exception as error:
-            failed = True
             logger.warning("Cannot sync compilation cache: %s", error)
-        if failed:
-            self.scanned = False
         if count:
             logger.info(
                 "Uploaded %d cache files (%d bytes) to %s in %.3fs",
@@ -408,16 +296,12 @@ _active_scope: ContextVar[_CacheMirror | None] = ContextVar(
 )
 
 
-def sync_compilation_cache(*, force: bool = False) -> None:
-    """Upload new local cache files on process zero at a synchronous safepoint.
-
-    Args:
-        force: Scan all files even if no directory-change notifications are pending.
-    """
+def sync_compilation_cache() -> None:
+    """Upload new local cache files on process zero at a synchronous safepoint."""
     try:
         active = _active_scope.get()
         if active is not None and jax.process_index() == 0:
-            active.upload(force=force)
+            active.upload()
     except Exception as error:
         logger.warning("Cannot sync compilation cache: %s", error)
 
@@ -450,7 +334,6 @@ def compilation_cache_scope(
     snapshot = _snapshot_jax_cache_state()
     previous = _active_scope.set(None)
     temporary: TemporaryDirectory[str] | None = None
-    mirror: _CacheMirror | None = None
     try:
         if not enabled:
             set_compilation_cache_enabled(False)
@@ -473,11 +356,9 @@ def compilation_cache_scope(
                 logger.warning("Cannot initialize compilation cache: %s", error)
                 set_compilation_cache_enabled(False)
         yield
-        sync_compilation_cache(force=True)
+        sync_compilation_cache()
     finally:
         _active_scope.reset(previous)
-        if mirror is not None:
-            mirror.close()
         _restore_jax_cache_state(snapshot)
         if temporary is not None:
             _cleanup_temporary_cache(temporary)

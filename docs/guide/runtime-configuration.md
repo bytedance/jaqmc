@@ -45,18 +45,10 @@ jax:
   compilation_cache_dir: /shared/jaqmc/jit_cache
 ```
 
-Remote backends are optional dependencies. From a source checkout, the `hdfs`
-extra installs PyArrow and the `s3` extra installs s3fs:
-
-```bash
-uv sync --extra hdfs            # hdfs:// storage
-uv sync --extra s3              # s3:// storage
-uv sync --extra hdfs --extra s3  # Both backends
-```
-
-HDFS also requires a Hadoop installation with `libhdfs`, a JVM, and the cluster's
-Hadoop configuration available at runtime. S3 requires credentials with access
-to the target bucket, supplied through the standard AWS credential providers.
+Remote URIs require the corresponding filesystem backend in the runtime
+environment. HDFS requires `pyarrow`, Hadoop with `libhdfs`, a JVM, and the
+cluster's configuration. S3 requires `s3fs` and credentials with access to the
+target bucket.
 
 Entries are partitioned into subdirectories by JAX version, device kind, device
 count, and process count. Runs rescheduled across GPU models or node counts

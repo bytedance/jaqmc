@@ -23,6 +23,7 @@ from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.jax_dataclass import JAXDataclassMeta
 from jaqmc.utils.signal_handler import GracefulKiller
 from jaqmc.workflow.base import Workflow
+from jaqmc.workflow.stage import base as stage_base
 from jaqmc.workflow.stage.base import (
     RunContext,
     StageAbort,
@@ -193,19 +194,31 @@ def signal_handler() -> Iterator[GracefulKiller]:
         signal.signal(signal.SIGTERM, handler.original_term)
 
 
-def test_stage_safepoints_upload_before_the_next_step(
-    tmp_path: Path, signal_handler: GracefulKiller
+@pytest.mark.parametrize("resume", [False, True], ids=["fresh", "resumed"])
+def test_stage_syncs_first_step_and_workflow_exit_flushes(
+    tmp_path: Path, signal_handler: GracefulKiller, mocker, resume: bool
 ) -> None:
     target = tmp_path / "cache"
+    bucket = _active_bucket(target)
     context = RunContext(tmp_path / "run", None, signal_handler)
-    stage = CounterStage(target=_active_bucket(target))
+    stage = CounterStage(target=bucket)
     rngs = jax.random.key(0)
+    if resume:
+        with compilation_cache_scope(target):
+            stage.run(stage.create_state(rngs), context, rngs)
+        context.restore_path = context.save_path
+        stage.config.iterations = 4
+    initial_step = 2 if resume else 0
+    sync = mocker.spy(stage_base, "sync_compilation_cache")
 
     with compilation_cache_scope(target):
         result = stage.run(stage.create_state(rngs), context, rngs)
-        assert (_active_bucket(target) / "step-1").read_bytes() == b"executable"
+        assert (bucket / f"step-{initial_step}").read_bytes() == b"executable"
+        assert not (bucket / f"step-{initial_step + 1}").exists()
+        sync.assert_called_once_with()
 
-    assert int(result.value) == 2
+    assert (bucket / f"step-{initial_step + 1}").read_bytes() == b"executable"
+    assert int(result.value) == initial_step + 2
 
 
 @pytest.mark.parametrize("signal_abort", [False, True], ids=["stage", "signal"])

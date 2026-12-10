@@ -1,6 +1,7 @@
 # Copyright (c) 2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
+import logging
 import os
 import re
 import shutil
@@ -103,62 +104,6 @@ def test_recursive_mirror_and_incremental_upload(tmp_path, mocker, protocol):
     assert jax.config.values.get("jax_compilation_cache_dir") == previous
 
 
-@pytest.mark.skipif(
-    sys.platform != "linux", reason="directory notifications need Linux"
-)
-def test_unchanged_safepoints_skip_scans_and_nested_changes_flush(tmp_path, mocker):
-    target = tmp_path / "cache"
-    with compilation_cache_scope(target):
-        local = _local_cache()
-        nested = local / "nested"
-        nested.mkdir()
-        for index in range(100):
-            (local / f"entry-{index}").write_bytes(b"executable")
-        (nested / "initial").write_bytes(b"initial executable")
-        sync_compilation_cache()
-
-        scandir = mocker.spy(os, "scandir")
-        sync_compilation_cache()
-        scandir.assert_not_called()
-
-        root_mtime = local.stat().st_mtime_ns
-        previous = nested.stat()
-        (nested / "later").write_bytes(b"new nested executable")
-        os.utime(nested, ns=(previous.st_atime_ns, previous.st_mtime_ns))
-        assert local.stat().st_mtime_ns == root_mtime
-        assert nested.stat().st_mtime_ns == previous.st_mtime_ns
-        sync_compilation_cache()
-        assert (_active_bucket(target) / "nested" / "later").read_bytes() == (
-            b"new nested executable"
-        )
-        scandir.assert_called()
-        scandir.reset_mock()
-
-        (nested / "at-exit").write_bytes(b"final executable")
-    assert (_active_bucket(target) / "nested" / "at-exit").read_bytes() == (
-        b"final executable"
-    )
-
-
-@pytest.mark.skipif(
-    sys.platform != "linux", reason="directory notifications need Linux"
-)
-@pytest.mark.parametrize("failure", ["initialize", "poll"])
-def test_notification_failures_keep_uploading(tmp_path, mocker, caplog, failure):
-    if failure == "initialize":
-        mocker.patch("ctypes.CDLL", side_effect=OSError("notifications unavailable"))
-    else:
-        mocker.patch("os.read", side_effect=OSError("notification read failed"))
-    target = tmp_path / "cache"
-    with compilation_cache_scope(target):
-        local = _local_cache()
-        for name in ("first", "second"):
-            (local / name).write_bytes(name.encode())
-            sync_compilation_cache()
-            assert (_active_bucket(target) / name).read_bytes() == name.encode()
-    assert "using full scans" in caplog.text
-
-
 @pytest.mark.parametrize("rank", [0, 1])
 def test_missing_target_is_lazy_and_only_rank_zero_uploads(tmp_path, mocker, rank):
     mocker.patch("jax.process_index", return_value=rank)
@@ -225,6 +170,7 @@ def test_partial_upload_is_removed_and_retried(monkeypatch, caplog):
     "missing", ["module", "set_cache_dir", "flags", "xla_caches_flag"]
 )
 def test_jax_api_drift_fails_open(tmp_path, mocker, caplog, missing):
+    caplog.set_level(logging.WARNING)
     if missing == "module":
         mocker.patch.dict(sys.modules, {"jax.experimental.compilation_cache": None})
     elif missing == "set_cache_dir":

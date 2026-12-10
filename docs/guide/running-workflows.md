@@ -263,11 +263,8 @@ save_path/
 A few details are worth keeping straight:
 
 - `jit_cache/` stores compiled executables, configured through <project:runtime-configuration.md>.
-  Each step provides a cache safepoint. On Linux, unchanged safepoints poll
-  directory-change notifications without enumerating cache files. Other platforms
-  or unavailable notifications fall back to full scans. New artifacts trigger
-  synchronization, failed copies are retried, and normal exit performs a final
-  full scan.
+  New executables are uploaded after the first step of each stage and on normal
+  workflow exit. Subsequent training steps do not scan the cache.
 - `*_ckpt_*.npz` files are resumable checkpoints for that stage.
 - `*_stats.npy` stores per-step statistics in a machine-friendly format.
 - `*_stats.csv` is writer-dependent, so it may or may not be present.

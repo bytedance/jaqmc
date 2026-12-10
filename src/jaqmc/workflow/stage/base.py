@@ -183,7 +183,8 @@ class WorkStage[StateT: StageState](ABC):
                     if context.signal_handler.exit_requested:
                         raise StageAbort(step, state)
 
-                    sync_compilation_cache()
+                    if step == initial_step:
+                        sync_compilation_cache()
 
                     now = time.time()
                     is_last = step == self.config.iterations - 1
