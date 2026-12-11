@@ -45,10 +45,11 @@ class LapNetWavefunction(MoleculeWavefunctionModule):
     Args:
         precision: ``standard`` follows array dtypes. ``fp16_jac`` uses FP32 neural
             evaluation and scaled FP16 Forward Laplacian Jacobian contractions.
-            ``fp16_mixed`` runs the LapNet backbone and orbital projections in FP16
-            with the same contractions (enable ``use_layernorm=True`` to keep FP16
-            activations well-scaled). Both nonstandard modes retain FP32 envelope,
-            Jastrow, and determinant evaluation.
+            ``fp16_mixed`` runs neural projections in FP16 with the same
+            contractions while keeping numerically sensitive internal operations
+            in FP32 (enable ``use_layernorm=True`` to keep FP16 activations
+            well-scaled). Both nonstandard modes retain FP32 envelope, Jastrow,
+            and determinant evaluation.
         nspins: Tuple of (num_spin_up, num_spin_down) electrons.
         ndets: Number of determinants.
         num_layers: Number of LapNet network layers.

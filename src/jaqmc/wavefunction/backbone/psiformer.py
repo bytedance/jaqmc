@@ -8,6 +8,7 @@ from flax import linen as nn
 from jax import numpy as jnp
 from jax.typing import DTypeLike
 
+from ._attention import stable_dot_product_attention
 from .layernorm import LayerNorm
 
 __all__ = ["LayerNormMode", "PsiformerBackbone", "PsiformerLayer"]
@@ -84,6 +85,7 @@ class PsiformerLayer(nn.Module):
             num_heads=self.num_heads,
             qkv_features=attention_dim,
             out_features=attention_dim,
+            attention_fn=stable_dot_product_attention,
             deterministic=True,
             use_bias=self.with_bias,
             dtype=self.dtype,

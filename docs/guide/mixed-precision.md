@@ -9,7 +9,7 @@ JaQMC separates precision control into a wavefunction-wide default (`wf.precisio
 |------|----------------------------------|--------------------------------|---------------------------|
 | `standard` (default) | Normal dtype promotion between inputs and parameters (FP32 by default, or FP64 when `jax.enable_x64=true`). | Standard dtype promotion. | Follows orbital dtype (at least FP32). |
 | `fp16_jac` | FP32 neural evaluation and standard Jacobians/gradients. | Power-of-two scaled FP16 operands with FP32 accumulation. | FP32 (real or complex). |
-| `fp16_mixed` | FP16 neural layers with scoped `bfloat16` matmul precision and architecture-specific FP32 protections (envelopes, Bloch phases, Jastrows, and LapNet/Psiformer residual streams and LayerNorm reductions stay in FP32, see <project:wavefunction.md>). | Power-of-two scaled FP16 operands with FP32 accumulation. | FP32 (real or complex). |
+| `fp16_mixed` | FP16 neural projections with scoped `bfloat16` matmul precision. Envelopes, Jastrow factors, Bloch phases, and numerically sensitive internal operations remain in FP32. | Power-of-two scaled FP16 operands with FP32 accumulation. | FP32 (real or complex). |
 
 When a mode is selected, the wavefunction configures its internal layer dtypes and JAX matmul precision scopes automatically without changing root `jax.*` flags (`fp16_jac` and `fp16_mixed` pin neural evaluation to FP32 or FP16 even if `jax.enable_x64=true` is set).
 
