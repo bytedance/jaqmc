@@ -1,7 +1,12 @@
 # Copyright (c) 2025-2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
+import json
+import os
+import subprocess
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, cast
 
 import flax.linen as nn
@@ -17,9 +22,9 @@ from jaqmc.app.molecule.data import MoleculeData
 from jaqmc.app.molecule.wavefunction.ferminet import FermiNetWavefunction
 from jaqmc.app.molecule.wavefunction.lapnet import LapNetWavefunction
 from jaqmc.data import BatchedData
-from jaqmc.optimizer.kfac.complex_support import patch_block_diagonal_curvature
 from jaqmc.optimizer.kfac.curvature_blocks import make_tag_to_block_ctor
 from jaqmc.optimizer.kfac.tag_registration import make_graph_patterns
+from jaqmc.optimizer.kfac.tracer import patch_block_diagonal_curvature
 from jaqmc.utils.wiring import wire
 from jaqmc.wavefunction.output.envelope import Envelope, EnvelopeType
 
@@ -734,3 +739,85 @@ def test_x64_mode_fixture_scopes_off_under_process_x64(x64_mode):
     """Lightweight check that scoped x64-off works when the process starts x64-on."""
     if not x64_mode:
         assert not jax.config.read("jax_enable_x64")
+
+
+_KFAC_LOWER_SCRIPT = """
+import json
+import sys
+from pathlib import Path
+import jax
+import jax.numpy as jnp
+import kfac_jax
+from jaqmc.optimizer.kfac.tracer import patch_block_diagonal_curvature
+from jaqmc.optimizer.kfac.curvature_blocks import make_tag_to_block_ctor
+jax.config.update("jax_default_matmul_precision", "float32")
+
+def lower_model(complex_output):
+    widths = (3, 4, 5, 6, 7, 2)
+    params = {}
+    for index, (inputs, outputs) in enumerate(zip(widths[:-1], widths[1:])):
+        params[f"w{index}"] = jnp.full((inputs, outputs), 0.05, dtype=jnp.float32)
+        params[f"b{index}"] = jnp.full((outputs,), 0.1, dtype=jnp.float32)
+    batch = jnp.linspace(-1, 1, 12, dtype=jnp.float32).reshape(4, 3)
+    def value_func(p, x):
+        for index in range(len(widths) - 1):
+            weight, bias = p[f"w{index}"], p[f"b{index}"]
+            y = kfac_jax.register_dense(x @ weight + bias, x, weight, bias)
+            x = jnp.tanh(y)
+        if complex_output:
+            x = x + 1j * jnp.sin(x)
+        kfac_jax.register_normal_predictive_distribution(x)
+        return x
+    precon = kfac_jax.OptaxPreconditioner(
+        value_func, damping=1e-3, l2_reg=0.0, estimation_mode="fisher_exact",
+        layer_tag_to_block_ctor=make_tag_to_block_ctor(),
+        batch_size_extractor=lambda x: x.shape[0],
+        distributed_inverses=False, distributed_precon_apply=False,
+    )
+    patch_block_diagonal_curvature(precon.estimator)
+    rng = jax.random.key(0)
+    state = precon.init((params, batch), rng)
+    def update(s, p, x, key):
+        return precon.maybe_update_estimator_curvature(s, (p, x), key, sync=False)
+    lowered = jax.jit(update).lower(state, params, batch, rng)
+    return str(lowered.compiler_ir(dialect="stablehlo"))
+
+Path(sys.argv[1]).write_text(json.dumps({
+    "real": lower_model(False), "complex": lower_model(True),
+}))
+"""
+
+
+def test_kfac_lowering_is_identical_across_fresh_processes(tmp_path: Path) -> None:
+    processes: list[tuple[subprocess.Popen[str], Path]] = []
+    outputs = []
+    try:
+        for seed in ("0", "17"):
+            path = tmp_path / f"kfac-{seed}.json"
+            process = subprocess.Popen(
+                [sys.executable, "-c", _KFAC_LOWER_SCRIPT, str(path)],
+                env={
+                    **os.environ,
+                    "PYTHONHASHSEED": seed,
+                    "JAX_PLATFORMS": "cpu",
+                    "CUDA_VISIBLE_DEVICES": "",
+                    "JAX_ENABLE_X64": "0",
+                    "JAX_DISABLE_JIT": "0",
+                },
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            processes.append((process, path))
+        for process, path in processes:
+            _, stderr = process.communicate(timeout=120)
+            assert process.returncode == 0, stderr
+            outputs.append(json.loads(path.read_text()))
+    finally:
+        for process, _ in processes:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+    for mode in ("real", "complex"):
+        assert "stablehlo.dot_general" in outputs[0][mode]
+        assert outputs[0][mode] == outputs[1][mode]

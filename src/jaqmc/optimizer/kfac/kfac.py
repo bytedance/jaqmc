@@ -19,9 +19,9 @@ from jaqmc.utils.parallel_jax import BATCH_AXIS_NAME
 from jaqmc.utils.wiring import runtime_dep
 from jaqmc.wavefunction import NumericWavefunctionEvaluate
 
-from .complex_support import patch_block_diagonal_curvature
 from .curvature_blocks import make_tag_to_block_ctor
 from .tag_registration import make_graph_patterns
+from .tracer import patch_block_diagonal_curvature
 
 __all__ = ["KFACOptimizer"]
 

@@ -237,6 +237,7 @@ stage, the `pretrain_*` files are simply absent:
 
 ```
 save_path/
+├── jit_cache/
 ├── train_config.yaml
 ├── reference.npz                 # molecule/solid only: auto-generated orbital reference
 ├── pretrain_ckpt_NNNNNN.npz
@@ -251,6 +252,7 @@ Typical evaluation output looks like this:
 
 ```
 save_path/
+├── jit_cache/
 ├── evaluation_config.yaml
 ├── evaluation_ckpt_NNNNNN.npz
 ├── evaluation_stats.npy
@@ -260,6 +262,9 @@ save_path/
 
 A few details are worth keeping straight:
 
+- `jit_cache/` stores compiled executables, configured through <project:runtime-configuration.md>.
+  New executables are uploaded after the first step of each stage and on normal
+  workflow exit. Subsequent training steps do not scan the cache.
 - `*_ckpt_*.npz` files are resumable checkpoints for that stage.
 - `*_stats.npy` stores per-step statistics in a machine-friendly format.
 - `*_stats.csv` is writer-dependent, so it may or may not be present.
