@@ -3,14 +3,13 @@
 
 """Potential energy estimator for the Haldane sphere."""
 
-from collections.abc import Mapping
 from typing import Any
 
 from jax import numpy as jnp
 
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import Data
-from jaqmc.estimator.base import PerWalkerEstimator
+from jaqmc.estimator.base import EstimatorStats, PerWalkerEstimator
 from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.wiring import runtime_dep
 
@@ -36,11 +35,11 @@ class SpherePotential(PerWalkerEstimator):
         self,
         params: Params,
         data: Data,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: None,
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], None]:
-        del params, prev_walker_stats, rngs
+        del params, prev_stats, rngs
         electrons = data["electrons"]
         theta, phi = electrons[..., 0], electrons[..., 1]
 

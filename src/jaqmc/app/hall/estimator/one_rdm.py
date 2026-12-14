@@ -30,7 +30,7 @@ from scipy import special as ss
 
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import Data
-from jaqmc.estimator.base import PerWalkerEstimator, mean_reduce
+from jaqmc.estimator.base import EstimatorStats, PerWalkerEstimator, mean_reduce
 from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.wiring import runtime_dep
 from jaqmc.wavefunction.base import NumericWavefunctionEvaluate
@@ -130,11 +130,11 @@ class OneRDM(PerWalkerEstimator):
         self,
         params: Params,
         data: Data,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: Any,
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], Any]:
-        del prev_walker_stats
+        del prev_stats
         electrons = data[self.data_field]
         nelec = electrons.shape[0]
 

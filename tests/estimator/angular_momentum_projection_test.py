@@ -15,6 +15,7 @@ from jaqmc.estimator.angular_momentum.spherical import (
     SphericalAngularMomentumProjection,
     _angular_momentum_characters,
 )
+from jaqmc.estimator.base import EstimatorStats
 from tests.estimator.helpers import eval_single_walker
 
 
@@ -82,7 +83,7 @@ def test_singlet_is_invariant_under_sampled_su2_rotations():
         estimator,
         {},
         _data(),
-        prev_stats={"total_energy": 2.5},
+        prev_stats=EstimatorStats(local={"total_energy": 2.5}),
         rngs=jax.random.key(2),
     )
 
@@ -106,7 +107,7 @@ def test_hamiltonian_kernel_conjugates_local_energy():
         estimator,
         {},
         _data(),
-        prev_stats={"total_energy": 2.0 + 3.0j},
+        prev_stats=EstimatorStats(local={"total_energy": 2.0 + 3.0j}),
         rngs=jax.random.key(4),
     )
 
@@ -126,9 +127,10 @@ def test_rotations_are_resampled_from_each_evaluation_rng():
     data = HallData(electrons=_data().electrons[:1])
 
     eval_fn = jax.jit(estimator.evaluate_single_walker)
-    first, _ = eval_fn({}, data, {"total_energy": 2.0}, None, jax.random.key(5))
-    repeated, _ = eval_fn({}, data, {"total_energy": 2.0}, None, jax.random.key(5))
-    second, _ = eval_fn({}, data, {"total_energy": 2.0}, None, jax.random.key(6))
+    prev = EstimatorStats(local={"total_energy": 2.0})
+    first, _ = eval_fn({}, data, prev, None, jax.random.key(5))
+    repeated, _ = eval_fn({}, data, prev, None, jax.random.key(5))
+    second, _ = eval_fn({}, data, prev, None, jax.random.key(6))
 
     np.testing.assert_allclose(
         first["angular_projection:weight"],
@@ -151,7 +153,7 @@ def test_fresh_rotation_average_resolves_pure_l1_state():
         estimator,
         {},
         HallData(electrons=_data().electrons[:1]),
-        prev_stats={"total_energy": 2.0},
+        prev_stats=EstimatorStats(local={"total_energy": 2.0}),
         rngs=jax.random.key(7),
     )
 

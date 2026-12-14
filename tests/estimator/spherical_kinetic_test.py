@@ -7,6 +7,7 @@ import jax
 import pytest
 from jax import numpy as jnp
 
+from jaqmc.estimator.base import EstimatorStats
 from jaqmc.estimator.kinetic import LaplacianMode, SphericalKinetic
 from jaqmc.geometry.sphere import cartesian_from_spinor
 from tests.jax_version import requires_forward_laplacian
@@ -32,7 +33,7 @@ def _sample(key, batch, nelec):
 def _kinetic(estimator, electrons):
     def single(x):
         stats, _ = estimator.evaluate_single_walker(
-            {}, {"electrons": x}, {}, None, jax.random.key(0)
+            {}, {"electrons": x}, EstimatorStats(), None, jax.random.key(0)
         )
         return stats["energy:kinetic"]
 

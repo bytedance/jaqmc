@@ -3,7 +3,8 @@
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import fields
+from dataclasses import dataclass, field, fields
+from functools import partial
 from typing import Any, cast
 
 import jax
@@ -218,6 +219,35 @@ def mean_reduce(
     return stats
 
 
+@partial(
+    jax.tree_util.register_dataclass,
+    data_fields=["local", "step_reduced"],
+    meta_fields=[],
+)
+@dataclass(frozen=True)
+class EstimatorStats:
+    """Outputs of an estimator for one step.
+
+    Attributes:
+        local: Per-walker values with a leading walker axis ``(B_local, ...)``.
+            When passed to a downstream :class:`PerWalkerEstimator`, these
+            values are vmapped over axis ``0``.
+        step_reduced: Globally reduced values with the walker axis consumed
+            ``(...)``. Written to writers and passed to
+            :meth:`~Estimator.finalize_stats`. When passed to a downstream
+            :class:`PerWalkerEstimator`, these values are broadcast across
+            walkers (``vmap_axis=None``).
+    """
+
+    local: dict[str, Any] = field(default_factory=dict)
+    step_reduced: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def vmap_axis(self) -> Any:
+        """``in_axes`` spec for :func:`jax.vmap` over walkers."""
+        return EstimatorStats(local=0, step_reduced=None)  # type: ignore[arg-type]
+
+
 @configurable_dataclass
 class Estimator[DataT: Data](ABC):
     """Abstract base class for estimators.
@@ -227,16 +257,16 @@ class Estimator[DataT: Data](ABC):
 
     **Stats path** (per-step statistics → final values):
 
-    1. **evaluate** (``evaluate_single_walker`` / ``evaluate_batch_walkers``)
-       — compute per-walker values. For example, a kinetic energy estimator
-       returns one energy scalar per walker.
+    1. **evaluate** (:meth:`evaluate_batch`) — compute per-walker values
+       (``local``) and/or per-step statistics (``step_reduced``) returned in
+       an :class:`EstimatorStats`. Most estimators inherit from
+       :class:`PerWalkerEstimator`, which implements :meth:`evaluate_batch`
+       by vmapping :meth:`~PerWalkerEstimator.evaluate_single_walker` over
+       walkers and aggregating ``local`` into ``step_reduced`` via
+       :meth:`~PerWalkerEstimator.reduce` (defaulting to ``mean_reduce``).
+       Public ``step_reduced`` keys are written to disk at each step.
 
-    2. **reduce** — aggregate per-walker values across walkers into per-step
-       statistics.  The default computes mean and variance over walkers
-       (via ``mean_reduce``).  The output is what gets written to disk
-       at each step.
-
-    3. **finalize_stats** — combine per-step statistics (with a leading
+    2. **finalize_stats** — combine per-step statistics (with a leading
        step dimension) into final physical quantities.  This exists
        because some observables cannot be expressed as a single
        expectation — they require ratios, products, or other nonlinear
@@ -245,7 +275,7 @@ class Estimator[DataT: Data](ABC):
 
     **State path** (accumulated state → final values):
 
-    4. **finalize_state** — extract final observables from accumulated
+    3. **finalize_state** — extract final observables from accumulated
        estimator state.  Used by estimators that accumulate results
        directly in state (e.g. histograms) rather than through per-step
        statistics.  Called only during evaluation digest, never inside
@@ -253,9 +283,9 @@ class Estimator[DataT: Data](ABC):
 
     Subclass and override only the methods you need. Most estimators should
     inherit from :class:`PerWalkerEstimator`, which batches single-walker
-    ``evaluate_single_walker`` implementations automatically. Inherit directly from
-    this class when the estimator owns full-batch logic through
-    ``evaluate_batch_walkers``.
+    :meth:`~PerWalkerEstimator.evaluate_single_walker` implementations
+    automatically. Inherit directly from this class when the estimator owns
+    full-batch logic through :meth:`evaluate_batch`.
 
     Runtime dependencies should be declared as
     :func:`~jaqmc.utils.wiring.runtime_dep` fields.
@@ -279,7 +309,7 @@ class Estimator[DataT: Data](ABC):
     def init(self, data: DataT, rngs: PRNGKey) -> Any:
         """Initialize estimator state from an example data point.
 
-        Called once before the first ``evaluate_batch_walkers`` call.
+        Called once before the first ``evaluate_batch`` call.
 
         Returns:
             State to thread through evaluation calls, or ``None``
@@ -288,70 +318,53 @@ class Estimator[DataT: Data](ABC):
         return None
 
     @abstractmethod
-    def evaluate_batch_walkers(
+    def evaluate_batch(
         self,
         params: Params,
         batched_data: BatchedData[DataT],
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: Any,
         rngs: PRNGKey,
-    ) -> tuple[dict[str, Any], Any]:
-        """Compute per-walker values over a batch of walkers.
+    ) -> tuple[EstimatorStats, Any]:
+        """Compute per-walker and/or step-reduced outputs over a batch of walkers.
 
         Subclasses must implement this method. Override it directly for
         estimators that own full-batch logic (e.g. histogram aggregation,
-        stats-only estimators), or inherit from
-        :class:`~jaqmc.estimator.PerWalkerEstimator` for
-        the common pattern where ``evaluate_single_walker`` is vmapped over
-        walkers.
+        batched VJP gradients), or inherit from
+        :class:`~jaqmc.estimator.PerWalkerEstimator` for the common pattern
+        where ``evaluate_single_walker`` is vmapped over walkers and reduced
+        via :meth:`~jaqmc.estimator.PerWalkerEstimator.reduce`.
 
         Args:
             params: Wavefunction parameters.
             batched_data: Batched sampled data.
-            prev_walker_stats: Per-walker values produced by earlier
-                estimators in the pipeline (with walker dimension).
+            prev_stats: Outputs produced by earlier estimators in the pipeline
+                (``local`` has a leading walker axis; ``step_reduced`` has the
+                walker axis consumed).
             state: Estimator state.
             rngs: Random state.
 
         Returns:
-            A tuple ``(walker_stats, state)`` where ``walker_stats``
-            values have a leading walker dimension.
+            A tuple ``(stats, state)`` where ``stats`` is an
+            :class:`~jaqmc.estimator.EstimatorStats` instance.
         """
-
-    def reduce(self, walker_stats: Mapping[str, Any]) -> dict[str, Any]:
-        """Aggregate per-walker values into per-step statistics.
-
-        Called once per step after ``evaluate_batch_walkers``. The output is
-        what gets recorded by writers at each step.
-
-        The default computes the mean (and variance) over walkers via
-        ``mean_reduce``.
-
-        Args:
-            walker_stats: This estimator's output from
-                ``evaluate_batch_walkers`` (values have a walker dimension).
-
-        Returns:
-            Step-level statistics (walker dimension consumed).
-        """
-        return mean_reduce(walker_stats)
 
     def finalize_stats(
         self, batched_stats: Mapping[str, Any], state: Any
     ) -> dict[str, Any]:
         """Combine per-step statistics into final physical quantities.
 
-        Receives the ``reduce`` output accumulated over multiple steps,
-        with a leading step dimension on every value.  Produces the
-        final observable values.
+        Receives this estimator's public ``step_reduced`` output accumulated
+        over multiple steps, with a leading step dimension on every value.
+        Produces the final observable values.
 
         Override this when the observable requires nonlinear
         combinations of step-level averages (ratios, products, etc.).
         The default simply averages over steps.
 
         Args:
-            batched_stats: This estimator's ``reduce`` output stacked
-                over steps (values have a leading step dimension).
+            batched_stats: This estimator's public ``step_reduced`` output
+                stacked over steps (values have a leading step dimension).
             state: Estimator state.
 
         Returns:
@@ -393,7 +406,7 @@ class PerWalkerEstimator[DataT: Data](Estimator[DataT], ABC):
         self,
         params: Params,
         data: DataT,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: Any,
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], Any]:
@@ -405,46 +418,74 @@ class PerWalkerEstimator[DataT: Data](Estimator[DataT], ABC):
         Args:
             params: Wavefunction parameters.
             data: Data for a single walker.
-            prev_walker_stats: Per-walker values produced by earlier
-                estimators in the pipeline (single-walker).
+            prev_stats: Outputs produced by earlier estimators in the pipeline
+                (``prev_stats.local`` is sliced to the current walker;
+                ``prev_stats.step_reduced`` is broadcast across walkers).
             state: Estimator state from ``init`` or previous step.
             rngs: Random state.
 
         Returns:
-            A tuple ``(walker_stats, state)`` where ``walker_stats``
-            maps string keys to per-walker scalar or array values.
+            A tuple ``(local_stats, state)`` where ``local_stats`` maps string
+            keys to per-walker scalar or array values.
         """
 
-    def evaluate_batch_walkers(
+    def reduce(self, local_stats: Mapping[str, Any]) -> dict[str, Any]:
+        """Aggregate per-walker values into per-step statistics.
+
+        Called once per step by :meth:`evaluate_batch` on the non-``"aux:"``
+        outputs of :meth:`evaluate_single_walker`. The output becomes
+        ``step_reduced`` and is what gets recorded by writers at each step.
+
+        The default computes the mean (and variance) over walkers via
+        ``mean_reduce``.
+
+        Args:
+            local_stats: This estimator's per-walker outputs with ``"aux:"``
+                keys already excluded (values have a leading walker dimension).
+
+        Returns:
+            Step-level statistics (walker dimension consumed).
+        """
+        return mean_reduce(local_stats)
+
+    def evaluate_batch(
         self,
         params: Params,
         batched_data: BatchedData[DataT],
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: Any,
         rngs: PRNGKey,
-    ) -> tuple[dict[str, Any], Any]:
-        """Vmap ``evaluate_single_walker`` over the walker dimension.
+    ) -> tuple[EstimatorStats, Any]:
+        """Vmap ``evaluate_single_walker`` over walkers and reduce to step stats.
 
         Returns:
-            A tuple ``(walker_stats, state)`` where ``walker_stats`` values have
-            a leading walker dimension.
+            A tuple ``(stats, state)`` where ``stats.local`` has a leading
+            walker dimension and ``stats.step_reduced`` holds the output of
+            :meth:`reduce`.
         """
         rngs = jax.random.split(rngs, batched_data.batch_size)
-        return chunked_vmap(
+        local, state = chunked_vmap(
             self.evaluate_single_walker,
-            in_axes=(None, batched_data.vmap_axis, 0, None, 0),
+            in_axes=(None, batched_data.vmap_axis, prev_stats.vmap_axis, None, 0),
             out_axes=(0, None),
             chunk_size=self.vmap_chunk_size,
-        )(params, batched_data.data, prev_walker_stats, state, rngs)
+        )(params, batched_data.data, prev_stats, state, rngs)
+        reduced = self.reduce(
+            {k: v for k, v in local.items() if not k.startswith("aux:")}
+        )
+        return EstimatorStats(local=local, step_reduced=reduced), state
 
 
 class EstimatorPipeline:
-    """Chains named estimators into an evaluate → reduce → finalize pipeline.
+    """Chains named estimators into an evaluate → finalize pipeline.
 
     Each estimator runs in insertion order. Later estimators can read
-    earlier estimators' per-walker values via ``prev_walker_stats``.
-    Key ownership is tracked so that :meth:`finalize_stats` dispatches each
-    subset of statistics to the correct estimator.
+    earlier estimators' per-walker and step-reduced values via ``prev_stats``.
+    Keys prefixed with ``"aux:"`` are pipeline-internal: they are forwarded to
+    downstream estimators in ``prev_stats`` but excluded from returned
+    ``step_stats`` and :meth:`finalize_stats`. Key ownership is tracked so that
+    :meth:`finalize_stats` dispatches each subset of statistics to the correct
+    estimator.
 
     Args:
         estimators: Mapping from estimator name to :class:`Estimator` instances.
@@ -484,7 +525,7 @@ class EstimatorPipeline:
         state: dict[str, Any],
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Compute averaged per-walker values of the observables.
+        """Compute step-reduced statistics for all estimators in the pipeline.
 
         Args:
             params: Wavefunction parameters.
@@ -494,24 +535,22 @@ class EstimatorPipeline:
 
         Returns:
             A tuple ``(step_stats, state)``, where ``step_stats`` is a flat
-            dictionary merging each estimator's :meth:`~Estimator.reduce` output.
+            dictionary merging each estimator's ``step_reduced`` output.
         """
-        walker_stats: dict[str, Any] = {}
-        step_stats: dict[str, Any] = {}
+        stats = EstimatorStats()
         for name, estimator in self.estimators.items():
             rngs, sub_rngs = jax.random.split(rngs)
-            stats_parts, state[name] = estimator.evaluate_batch_walkers(
-                params, batched_data, walker_stats, state[name], sub_rngs
+            out, state[name] = estimator.evaluate_batch(
+                params, batched_data, stats, state[name], sub_rngs
             )
-            walker_stats.update(stats_parts)
-            # Keys starting with ``"aux:"`` are skipped so estimators can pass auxiliary
-            # per-walker values to downstream estimators without reducing them.
-            reduced = estimator.reduce(
-                {k: v for k, v in stats_parts.items() if not k.startswith("aux:")}
+            stats.local.update(out.local)
+            stats.step_reduced.update(out.step_reduced)
+            self._reduce_keys[name] = frozenset(
+                k for k in out.step_reduced if not k.startswith("aux:")
             )
-            self._reduce_keys[name] = frozenset(reduced.keys())
-            step_stats.update(reduced)
-
+        step_stats = {
+            k: v for k, v in stats.step_reduced.items() if not k.startswith("aux:")
+        }
         return step_stats, state
 
     def finalize_stats(

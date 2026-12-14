@@ -11,6 +11,7 @@ from jax import lax
 from jax import numpy as jnp
 
 from jaqmc.data import BatchedData, Data
+from jaqmc.estimator.base import EstimatorStats
 from jaqmc.estimator.loss_grad import LossGrad, loss_term
 from jaqmc.estimator.total_energy import TotalEnergy
 from jaqmc.utils.clip import clip_observable
@@ -25,6 +26,7 @@ def _eval_loss_grad_with_mock_logpsi(
     per_walker_grads: jnp.ndarray,
     walker_stats: dict[str, object],
     *,
+    step_reduced: dict[str, object] | None = None,
     clip_method: Literal["iqr", "mad", "none"] = "none",
     clip_scale: float = 5.0,
 ) -> dict[str, Any]:
@@ -34,10 +36,14 @@ def _eval_loss_grad_with_mock_logpsi(
         clip_scale=clip_scale,
         f_log_psi=lambda p, d, *, precision=None: p["w"] * d.g,
     )
-    grad_walkers, _ = loss_grad.evaluate_batch_walkers(
-        {"w": jnp.array(1.0)}, batched, walker_stats, None, jax.random.key(0)
+    stats, _ = loss_grad.evaluate_batch(
+        {"w": jnp.array(1.0)},
+        batched,
+        EstimatorStats(local=walker_stats, step_reduced=step_reduced or {}),
+        None,
+        jax.random.key(0),
     )
-    return loss_grad.reduce(grad_walkers)
+    return stats.step_reduced
 
 
 def _mock_all_gather_identity(monkeypatch):
@@ -142,12 +148,16 @@ def test_total_energy_complex_gradient(monkeypatch):
     estimator = TotalEnergy(loss_weight=1.0)
     batched = BatchedData(_DummyData(g=jnp.array([0j, 2.0j])), ["g"])
 
-    walker_stats, _ = estimator.evaluate_batch_walkers(
-        {}, batched, {"energy:kinetic": losses}, None, jax.random.key(0)
+    est_stats, _ = estimator.evaluate_batch(
+        {},
+        batched,
+        EstimatorStats(local={"energy:kinetic": losses}),
+        None,
+        jax.random.key(0),
     )
-    step_stats = estimator.reduce(walker_stats)
+    step_stats = est_stats.step_reduced
     loss_stats = _eval_loss_grad_with_mock_logpsi(
-        jnp.array([0j, 2.0j]), walker_stats, clip_method="none"
+        jnp.array([0j, 2.0j]), est_stats.local, clip_method="none"
     )
 
     assert set(step_stats) == {
@@ -230,15 +240,50 @@ def test_loss_grad_computes_empty_without_evaluating_f_log_psi():
         )
 
     loss_grad = LossGrad(f_log_psi=f_log_psi)
-    grad_walkers, _ = loss_grad.evaluate_batch_walkers(
+    out, _ = loss_grad.evaluate_batch(
         {"w": jnp.array(2.0)},
         BatchedData(_XData(x=jnp.array([3.0, 5.0])), ["x"]),
-        loss_term("disabled", jnp.array([1.0, 2.0]), weight=0.0),
+        EstimatorStats(local=loss_term("disabled", jnp.array([1.0, 2.0]), weight=0.0)),
         None,
         jax.random.key(0),
     )
-    assert grad_walkers == {}
-    assert loss_grad.reduce(grad_walkers) == {}
+    assert out.local == {}
+    assert out.step_reduced == {}
+
+
+def test_loss_grad_consumes_step_reduced_direct_grad(monkeypatch):
+    _mock_all_gather_identity(monkeypatch)
+    # Simulate a 2-device psum to verify globally reduced step_reduced
+    # direct_grad is not summed again across devices.
+    monkeypatch.setattr(
+        "jaqmc.estimator.loss_grad.parallel_jax.psum",
+        lambda x: jax.tree.map(lambda a: 2 * a, x),
+    )
+    step_stats = _eval_loss_grad_with_mock_logpsi(
+        jnp.array([1.0, 2.0, 3.0]),
+        {},
+        step_reduced={
+            "aux:loss:reg": jnp.array(0.25),
+            "aux:direct_grad:reg": {"w": jnp.array(0.75)},
+        },
+        clip_method="none",
+    )
+    np.testing.assert_allclose(step_stats["loss:reg"], 0.25)
+    np.testing.assert_allclose(step_stats["loss"], 0.25)
+    np.testing.assert_allclose(step_stats["grads"]["w"], 0.75)
+
+
+def test_loss_grad_handles_local_direct_grad_with_reduced_loss_only(monkeypatch):
+    _mock_all_gather_identity(monkeypatch)
+    step_stats = _eval_loss_grad_with_mock_logpsi(
+        jnp.array([1.0, 2.0, 3.0]),
+        {"aux:direct_grad:custom": {"w": jnp.array([1.0, 2.0, 3.0])}},
+        step_reduced={"aux:loss:custom": jnp.array(0.5)},
+        clip_method="none",
+    )
+    np.testing.assert_allclose(step_stats["loss:custom"], 0.5)
+    np.testing.assert_allclose(step_stats["loss"], 0.5)
+    np.testing.assert_allclose(step_stats["grads"]["w"], 2.0)
 
 
 def test_vmc_stage_wires_loss_grad_and_skips_unused_logpsi_vjp():
@@ -252,8 +297,8 @@ def test_vmc_stage_wires_loss_grad_and_skips_unused_logpsi_vjp():
 
     @configurable_dataclass
     class _DirectGradEstimator(PerWalkerEstimator):
-        def evaluate_single_walker(self, params, data, prev_walker_stats, state, rngs):
-            del data, prev_walker_stats, rngs
+        def evaluate_single_walker(self, params, data, prev_stats, state, rngs):
+            del data, prev_stats, rngs
             return {
                 "aux:loss:pretrain": jnp.array(1.5),
                 "aux:direct_grad:pretrain": jax.tree.map(jnp.ones_like, params),

@@ -1,13 +1,12 @@
 # Copyright (c) 2025-2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
-from collections.abc import Mapping
 from typing import Any
 
 from jax import numpy as jnp
 
 from jaqmc.array_types import Params, PRNGKey
-from jaqmc.estimator import PerWalkerEstimator
+from jaqmc.estimator import EstimatorStats, PerWalkerEstimator
 from jaqmc.estimator.ewald import EwaldSum
 from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.wiring import runtime_dep
@@ -33,11 +32,11 @@ class PotentialEnergy(PerWalkerEstimator):
         self,
         params: Params,
         data: SolidData,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: None,
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], None]:
-        del params, rngs, prev_walker_stats
+        del params, rngs, prev_stats
 
         electrons = data.electrons.reshape(-1, 3)
         atoms = data.atoms.reshape(-1, 3)

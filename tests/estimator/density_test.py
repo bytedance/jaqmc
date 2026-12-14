@@ -10,6 +10,7 @@ import numpy as np
 from jax import numpy as jnp
 
 from jaqmc.data import BatchedData, Data
+from jaqmc.estimator.base import EstimatorStats
 from jaqmc.estimator.density import (
     CartesianAxis,
     CartesianDensity,
@@ -94,7 +95,7 @@ class TestKahanSummation:
         }
 
         for _ in range(100):
-            _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+            _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
 
         expected = float(2**24) + 100
         np.testing.assert_allclose(float(state["histogram"][0]), expected, rtol=1e-6)
@@ -126,7 +127,7 @@ class TestSphericalDensity:
         batched = _make_batched(electrons)
         data = _TestData(electrons=jnp.zeros((1, 2)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         hist = state["histogram"]
         _assert_bin(hist, 0, 1.0)
         _assert_bin(hist, 2, 1.0)
@@ -139,7 +140,7 @@ class TestSphericalDensity:
         batched = _make_batched(electrons)
         data = _TestData(electrons=jnp.zeros((1, 2)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         _assert_bin(state["histogram"], (0, 1), 1.0)
 
     def test_multi_step_accumulation(self):
@@ -150,11 +151,15 @@ class TestSphericalDensity:
         data = _TestData(electrons=jnp.zeros((1, 2)))
         state = est.init(data, KEY)
         for _ in range(3):
-            _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+            _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         _assert_bin(state["histogram"], 0, 3.0)
 
-    def test_reduce_returns_empty(self):
-        assert SphericalDensity().reduce({}) == {}
+    def test_evaluate_batch_returns_empty_stats(self):
+        est = SphericalDensity(bins_theta=4)
+        batched = _make_batched(jnp.array([[[math.pi / 8, 0.0]]]))
+        state = est.init(_TestData(electrons=jnp.zeros((1, 2))), KEY)
+        out, _ = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
+        assert out == EstimatorStats()
 
     def test_finalize_stats_returns_empty(self):
         state = {
@@ -178,7 +183,7 @@ class TestSphericalDensity:
         batched = _make_batched_positions(positions)
         data = _PositionData(positions=jnp.zeros((1, 2)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         hist = state["histogram"]
         _assert_bin(hist, 0, 1.0)
         _assert_bin(hist, 2, 1.0)
@@ -201,7 +206,7 @@ class TestCartesianDensity:
         batched = _make_batched(electrons)
         data = _TestData(electrons=jnp.zeros((1, 3)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         _assert_bin(state["histogram"], 5, 1.0)
 
     def test_direction_normalization(self):
@@ -215,7 +220,7 @@ class TestCartesianDensity:
         batched = _make_batched(electrons)
         data = _TestData(electrons=jnp.zeros((1, 3)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         _assert_bin(state["histogram"], 5, 1.0)
 
     def test_oblique_direction(self):
@@ -229,7 +234,7 @@ class TestCartesianDensity:
         batched = _make_batched(electrons)
         data = _TestData(electrons=jnp.zeros((1, 3)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         _assert_bin(state["histogram"], 8, 1.0)
 
     def test_2d_histogram(self):
@@ -244,7 +249,7 @@ class TestCartesianDensity:
         batched = _make_batched(electrons)
         data = _TestData(electrons=jnp.zeros((1, 3)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         assert state["histogram"].shape == (4, 4)
         _assert_bin(state["histogram"], (1, 2), 1.0)
 
@@ -261,7 +266,7 @@ class TestCartesianDensity:
         batched = _make_batched(electrons)
         data = _TestData(electrons=jnp.zeros((1, 3)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         # Only x and z remain -> 2D histogram
         assert state["histogram"].shape == (4, 4)
         _assert_bin(state["histogram"], (1, 2), 1.0)
@@ -279,7 +284,7 @@ class TestCartesianDensity:
         batched = _make_batched(electrons)
         data = _TestData(electrons=jnp.zeros((1, 3)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         assert state["histogram"].shape == (10,)
         _assert_bin(state["histogram"], 5, 1.0)
 
@@ -294,7 +299,7 @@ class TestCartesianDensity:
         batched = _make_batched_positions(positions)
         data = _PositionData(positions=jnp.zeros((1, 3)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         _assert_bin(state["histogram"], 5, 1.0)
 
 
@@ -316,7 +321,7 @@ class TestFractionalDensity:
         batched = _make_batched(electrons)
         data = _TestData(electrons=jnp.zeros((1, 3)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         _assert_bin(state["histogram"], 5, 1.0)
 
     def test_non_orthogonal_cell(self):
@@ -344,7 +349,7 @@ class TestFractionalDensity:
         batched = _make_batched(electrons)
         data = _TestData(electrons=jnp.zeros((1, 3)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         _assert_bin(state["histogram"], (3, 7, 2), 1.0)
 
     def test_wrapping(self):
@@ -359,7 +364,7 @@ class TestFractionalDensity:
         batched = _make_batched(electrons)
         data = _TestData(electrons=jnp.zeros((1, 3)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         _assert_bin(state["histogram"], 5, 1.0)
 
     def test_2d_axes(self):
@@ -377,7 +382,7 @@ class TestFractionalDensity:
         batched = _make_batched(electrons)
         data = _TestData(electrons=jnp.zeros((1, 3)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         assert state["histogram"].shape == (5, 5)
         _assert_bin(state["histogram"], (1, 3), 1.0)
 
@@ -396,7 +401,7 @@ class TestFractionalDensity:
         batched = _make_batched(electrons)
         data = _TestData(electrons=jnp.zeros((1, 3)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         assert state["histogram"].shape == (10,)
         _assert_bin(state["histogram"], 5, 1.0)
 
@@ -411,5 +416,5 @@ class TestFractionalDensity:
         batched = _make_batched_positions(positions)
         data = _PositionData(positions=jnp.zeros((1, 3)))
         state = est.init(data, KEY)
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
         _assert_bin(state["histogram"], 5, 1.0)

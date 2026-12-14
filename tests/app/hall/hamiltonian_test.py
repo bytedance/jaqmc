@@ -10,13 +10,14 @@ from jax import numpy as jnp
 from jaqmc.app.hall.config import HallConfig
 from jaqmc.app.hall.data import HallData, data_init
 from jaqmc.app.hall.hamiltonian import SpherePotential
+from jaqmc.estimator.base import EstimatorStats
 
 
-def _evaluate(estimator, electrons, prev_walker_stats=None):
+def _evaluate(estimator, electrons, prev_stats=None):
     stats, _ = estimator.evaluate_single_walker(
         {},
         HallData(electrons=electrons),
-        prev_walker_stats or {},
+        prev_stats or EstimatorStats(),
         None,
         jax.random.key(0),
     )

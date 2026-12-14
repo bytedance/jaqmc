@@ -17,6 +17,7 @@ from jaqmc.estimator.angular_momentum import (
     AngularMomentumLoss,
     SphericalAngularMomentum,
 )
+from jaqmc.estimator.base import EstimatorStats
 from jaqmc.estimator.loss_grad import LossGrad
 from jaqmc.utils.func_transform import transform_maybe_complex
 
@@ -145,26 +146,28 @@ def test_spherical_angular_momentum_penalty_emissions(monkeypatch):
 
     @jax.jit
     def run(p, d, k):
-        s, _ = estimator.evaluate_batch_walkers(p, d, {}, None, k)
-        red = estimator.reduce(s)
+        out, _ = estimator.evaluate_batch(p, d, EstimatorStats(), None, k)
+        s, red = out.local, out.step_reduced
         ref_g = jax.vmap(transform_maybe_complex(log_psi, jax.grad), in_axes=(None, 0))(
             p, d.data
         )
         per_key_reduced = {}
         for weight_key in weights:
-            grad_walkers, _ = loss_grad.evaluate_batch_walkers(
+            grad_out, _ = loss_grad.evaluate_batch(
                 p,
                 d,
-                {
-                    f"aux:loss:{weight_key}": s[f"aux:loss:{weight_key}"],
-                    f"aux:dloss_dlogpsi:{weight_key}": s[
-                        f"aux:dloss_dlogpsi:{weight_key}"
-                    ],
-                },
+                EstimatorStats(
+                    local={
+                        f"aux:loss:{weight_key}": s[f"aux:loss:{weight_key}"],
+                        f"aux:dloss_dlogpsi:{weight_key}": s[
+                            f"aux:dloss_dlogpsi:{weight_key}"
+                        ],
+                    }
+                ),
                 None,
                 k,
             )
-            per_key_reduced[weight_key] = loss_grad.reduce(grad_walkers)
+            per_key_reduced[weight_key] = grad_out.step_reduced
         return s, red, ref_g, per_key_reduced
 
     stats, reduced, ref_grad_logpsi, per_key_reduced = run(params, batched_data, rng)

@@ -69,7 +69,7 @@ from jax import numpy as jnp
 
 from jaqmc.app.molecule import MoleculeTrainWorkflow
 from jaqmc.app.molecule.hamiltonian import PotentialEnergy
-from jaqmc.estimator import EstimatorPipeline
+from jaqmc.estimator import EstimatorPipeline, EstimatorStats
 from jaqmc.estimator.kinetic import EuclideanKinetic
 from jaqmc.estimator.total_energy import TotalEnergy
 from jaqmc.utils import parallel_jax
@@ -216,9 +216,9 @@ print(f"  electron position: {single_data.electrons}")
 
 ## 4. Computing Physical Observables
 
-JaQMC provides built-in estimators for computing physical observables. Each estimator implements `evaluate_single_walker` for a single walker, and `evaluate_batch_walkers` automatically vmaps it over the batch of walkers.
+JaQMC provides built-in estimators for computing physical observables. Per-walker estimators implement `evaluate_single_walker` for a single walker, and `evaluate_batch` automatically vmaps it over the batch of walkers and reduces the outputs to step statistics.
 
-To assemble a custom or post-hoc set of observables, wrap a mapping of estimator instances in {class}`~jaqmc.estimator.base.EstimatorPipeline`. Here we build one for our molecular example using {class}`~jaqmc.estimator.kinetic.EuclideanKinetic`, the molecular {class}`~jaqmc.app.molecule.hamiltonian.PotentialEnergy`, and {class}`~jaqmc.estimator.total_energy.TotalEnergy` (which sums all `energy:*` components per walker into `total_energy` and `total_energy_var`):
+To assemble a custom or post-hoc set of observables, wrap a mapping of estimator instances in {class}`~jaqmc.estimator.EstimatorPipeline`. Here we build one for our molecular example using {class}`~jaqmc.estimator.kinetic.EuclideanKinetic`, the molecular {class}`~jaqmc.app.molecule.hamiltonian.PotentialEnergy`, and {class}`~jaqmc.estimator.total_energy.TotalEnergy` (which sums all `energy:*` components per walker into `total_energy` and `total_energy_var`):
 
 ```{code-cell} ipython3
 kinetic_est = EuclideanKinetic(f_log_psi=wf.logpsi, data_field="electrons")
@@ -240,9 +240,9 @@ To reuse the observables a workflow already configured (for any system or custom
 
 ### Using `shard_map` for device-parallel evaluation
 
-Internally, `evaluate_batch_walkers` uses `jax.vmap` to map `evaluate_single_walker` over all walkers. However, the restored checkpoint data carries [named sharding](inv:jax:*:doc#notebooks/shard_map) metadata (e.g. `qmc_batch_axis`) from training, while freshly created arrays like random keys do not. Mixing these inside a single `vmap` triggers a JAX error about inconsistent axis specs.
+Internally, `evaluate_batch` uses `jax.vmap` to map `evaluate_single_walker` over all walkers. However, the restored checkpoint data carries [named sharding](inv:jax:*:doc#notebooks/shard_map) metadata (e.g. `qmc_batch_axis`) from training, while freshly created arrays like random keys do not. Mixing these inside a single `vmap` triggers a JAX error about inconsistent axis specs.
 
-The solution is the same one the training loop uses: wrap the call in `jit_sharded`, which combines `jax.jit` with [`shard_map`](inv:jax:*:doc#notebooks/shard_map). Inside a `shard_map`, each device only sees its own **local shard** — plain arrays with no global sharding metadata — so the `vmap` inside `evaluate_batch_walkers` works without conflict.
+The solution is the same one the training loop uses: wrap the call in `jit_sharded`, which combines `jax.jit` with [`shard_map`](inv:jax:*:doc#notebooks/shard_map). Inside a `shard_map`, each device only sees its own **local shard** — plain arrays with no global sharding metadata — so the `vmap` inside `evaluate_batch` works without conflict.
 
 This approach works on both **single-device** (CPU, single GPU) and **multi-device** (multi-GPU) setups. On a single device the mesh is trivial (one shard = the whole array), so there is no overhead.
 
@@ -254,7 +254,7 @@ This approach works on both **single-device** (CPU, single GPU) and **multi-devi
 | `batched_data` | `batched_data.partition_spec` | Walkers are sharded across devices along the batch dimension (`P("qmc_batch_axis")` for batched fields like `electrons`, `P()` for shared fields like `atoms`). |
 | `estimator_state` | `P()` | All three estimators here have `None` state (no array leaves), so any spec works, and `P()` as a prefix broadcasts to zero leaves. |
 | `rngs` | `P()` (replicated) | Each device receives the same random key. Deterministic splitting inside the pipeline gives each walker a unique sub-key. |
-| *output* `step_stats` | `P()` | Scalars after per-walker mean and cross-device `pmean`, identical on every device. |
+| *output* `step_stats` | `P()` | Scalars after per-walker mean and cross-device `pnanmean`, identical on every device. |
 | *output* `estimator_state` | `P()` | Still `None` leaves with no arrays to partition. |
 
 ```{code-cell} ipython3
@@ -309,11 +309,13 @@ slideshow:
   slide_type: ''
 ---
 def compute_local_energy(params, data):
+    # Empty placeholders for unused (prev_stats, state, rngs); stochastic
+    # estimators would split the PRNG key per walker instead.
     kinetic_stats, _ = kinetic_est.evaluate_single_walker(
-        params, data, {}, None, jax.random.key(0)
+        params, data, EstimatorStats(), None, jax.random.key(0)
     )
     potential_stats, _ = potential_est.evaluate_single_walker(
-        params, data, {}, None, jax.random.key(0)
+        params, data, EstimatorStats(), None, jax.random.key(0)
     )
     return kinetic_stats["energy:kinetic"] + potential_stats["energy:potential"]
 
@@ -434,7 +436,7 @@ In this tutorial, we learned how to:
 
 1. **Load checkpoints** using `workflow.restore_checkpoint()` to restore trained parameters and walker states
 2. **Evaluate wavefunctions** using `wf.evaluate()` to get log-amplitudes and signs
-3. **Compute physical observables** like kinetic and potential energy using the {class}`~jaqmc.estimator.base.EstimatorPipeline`
+3. **Compute physical observables** like kinetic and potential energy using the {class}`~jaqmc.estimator.EstimatorPipeline`
 4. **Compute custom observables** from the walker ensemble (e.g., radial distribution)
 5. **Evaluate on custom configurations** to visualize the wavefunction shape
 

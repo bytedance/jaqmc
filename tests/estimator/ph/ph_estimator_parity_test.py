@@ -34,6 +34,7 @@ import pytest
 from jax import numpy as jnp
 
 from jaqmc.app.molecule.data import MoleculeData
+from jaqmc.estimator.base import EstimatorStats
 from jaqmc.estimator.ph import PHEnergy
 from jaqmc.geometry.pbc import build_distance_fn
 from jaqmc.utils.atomic import PP_PH, core_electrons_by_pp
@@ -290,7 +291,7 @@ def test_ph_derivative_matches_operator_definition_for_one_electron_constant_l2(
             + jnp.einsum("i,ij,j->", grad_logpsi, d, grad_logpsi)
         )
         stats_val, _ = ph.evaluate_single_walker(
-            {}, d_data, {}, None, jax.random.key(0)
+            {}, d_data, EstimatorStats(), None, jax.random.key(0)
         )
         return stats_val["energy:kinetic"], expected_val
 
@@ -403,9 +404,15 @@ def test_ph_pbc_minimum_image_and_complex_wavefunction_parity():
 
     @jax.jit
     def run(wrapped, unwrapped):
-        pbc_fl, _ = ph_pbc_fl.evaluate_single_walker({}, wrapped, {}, None, key)
-        pbc_std, _ = ph_pbc_std.evaluate_single_walker({}, wrapped, {}, None, key)
-        obc, _ = ph_obc.evaluate_single_walker({}, unwrapped, {}, None, key)
+        pbc_fl, _ = ph_pbc_fl.evaluate_single_walker(
+            {}, wrapped, EstimatorStats(), None, key
+        )
+        pbc_std, _ = ph_pbc_std.evaluate_single_walker(
+            {}, wrapped, EstimatorStats(), None, key
+        )
+        obc, _ = ph_obc.evaluate_single_walker(
+            {}, unwrapped, EstimatorStats(), None, key
+        )
         return pbc_fl, pbc_std, obc
 
     stats_pbc_fl, stats_pbc_std, stats_obc = run(data_wrapped, data_unwrapped)

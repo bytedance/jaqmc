@@ -10,7 +10,7 @@ Computes :math:`\Lambda^2 / (2R^2)` for monopole strength :math:`Q`. At
 .. seealso:: :doc:`/guide/estimators/kinetic` for the full formulation.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any
 
 from jax import numpy as jnp
@@ -18,7 +18,7 @@ from jax import numpy as jnp
 from jaqmc import citations
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import Data
-from jaqmc.estimator.base import PerWalkerEstimator
+from jaqmc.estimator.base import EstimatorStats, PerWalkerEstimator
 from jaqmc.geometry.sphere import (
     spinor_coordinates_from_stereographic,
     stereographic_coordinates,
@@ -101,11 +101,11 @@ class SphericalKinetic(PerWalkerEstimator):
         self,
         params: Params,
         data: Data,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: None,
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], None]:
-        del prev_walker_stats, rngs
+        del prev_stats, rngs
 
         Q = self.monopole_strength
         electrons = data[self.data_field]

@@ -18,7 +18,7 @@ from jax import numpy as jnp
 
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import Data
-from jaqmc.estimator.base import PerWalkerEstimator, mean_reduce
+from jaqmc.estimator.base import EstimatorStats, PerWalkerEstimator, mean_reduce
 from jaqmc.estimator.loss_grad import loss_term
 from jaqmc.geometry.sphere import sample_haar_su2, spinor_coordinates_from_angles
 from jaqmc.utils.config import configurable_dataclass
@@ -130,11 +130,11 @@ class SphericalAngularMomentum(PerWalkerEstimator):
         self,
         params: Params,
         data: Data,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: None,
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], None]:
-        del prev_walker_stats, rngs
+        del prev_stats, rngs
         electrons = data[self.data_field]
         u, v = spinor_coordinates_from_angles(electrons)
         angle_dtype = jnp.result_type(jnp.real(u).dtype, jnp.float32)
@@ -227,7 +227,7 @@ class SphericalAngularMomentumProjection(PerWalkerEstimator):
 
     Rotations are drawn fresh per walker evaluation, so more walkers or steps
     refine the Haar integral. :meth:`finalize_stats` reports :math:`p_L` and
-    :math:`E_L=h_L/p_L`. Requires ``total_energy`` in ``prev_walker_stats``
+    :math:`E_L=h_L/p_L`. Requires ``total_energy`` in ``prev_stats.local``
     from a preceding energy estimator.
 
     Args:
@@ -273,7 +273,7 @@ class SphericalAngularMomentumProjection(PerWalkerEstimator):
         self,
         params: Params,
         data: Data,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: None,
         rngs: PRNGKey,
     ) -> tuple[dict[str, jnp.ndarray], None]:
@@ -315,7 +315,7 @@ class SphericalAngularMomentumProjection(PerWalkerEstimator):
             weighted_characters * overlap_kernel[None, :], axis=-1
         )
         sector_energy_weights = (
-            jnp.conj(prev_walker_stats["total_energy"]) * sector_weights
+            jnp.conj(prev_stats.local["total_energy"]) * sector_weights
         )
         return {
             "angular_projection:weight": sector_weights,

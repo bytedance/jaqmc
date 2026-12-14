@@ -8,7 +8,7 @@ from jax import numpy as jnp
 
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import Data
-from jaqmc.estimator.base import PerWalkerEstimator, mean_reduce
+from jaqmc.estimator.base import EstimatorStats, PerWalkerEstimator, mean_reduce
 from jaqmc.estimator.loss_grad import loss_term
 from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.wiring import runtime_dep
@@ -35,7 +35,7 @@ class TotalEnergy(PerWalkerEstimator):
         output_name: Name of the output total energy field (runtime dep,
             default ``"total_energy"``).
         components: Stat keys to sum. When ``None`` (default), auto-derives
-            from ``prev_walker_stats`` keys starting with ``energy:``
+            from ``prev_stats.local`` keys starting with ``energy:``
             (runtime dep).
     """
 
@@ -47,7 +47,7 @@ class TotalEnergy(PerWalkerEstimator):
         self,
         params: Params,
         data: Data,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: None,
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], None]:
@@ -55,11 +55,11 @@ class TotalEnergy(PerWalkerEstimator):
         keys = (
             self.components
             if self.components is not None
-            else [k for k in prev_walker_stats if k.startswith("energy:")]
+            else [k for k in prev_stats.local if k.startswith("energy:")]
         )
         total: Any = 0
         for name in keys:
-            if not jnp.isscalar(energy_part := prev_walker_stats[name]):
+            if not jnp.isscalar(energy_part := prev_stats.local[name]):
                 raise ValueError(
                     f"Expected {name} to be a scalar, but got shape "
                     f"{energy_part.shape}. If you're using a custom kinetic "

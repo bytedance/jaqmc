@@ -23,7 +23,7 @@ from jax import numpy as jnp
 from jaqmc import citations
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import Data
-from jaqmc.estimator.base import PerWalkerEstimator
+from jaqmc.estimator.base import EstimatorStats, PerWalkerEstimator
 from jaqmc.geometry.pbc import build_distance_fn
 from jaqmc.utils.atomic.elements import from_symbol
 from jaqmc.utils.config import configurable_dataclass
@@ -252,11 +252,11 @@ class ECPEnergy(PerWalkerEstimator):
         self,
         params: Params,
         data: Data,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: None,
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], None]:
-        del prev_walker_stats
+        del prev_stats
 
         electrons = data[self.electrons_field]
         atoms = data[self.atoms_field]

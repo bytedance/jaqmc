@@ -22,6 +22,7 @@ from jax import numpy as jnp
 from scipy.special import eval_legendre
 
 from jaqmc.app.molecule.data import MoleculeData
+from jaqmc.estimator.base import EstimatorStats
 from jaqmc.estimator.ecp.estimator import ECPEnergy
 from jaqmc.estimator.ecp.nonlocal_integral import (
     legendre_polynomials,
@@ -45,9 +46,9 @@ def _evaluate_single_ecp(est: ECPEnergy, data: MoleculeData) -> jnp.ndarray:
     """Initialize and evaluate one walker, waiting for observable callbacks."""
     est.init(data, jax.random.key(0))
     energy = jax.jit(
-        lambda: est.evaluate_single_walker({}, data, {}, None, jax.random.key(9))[0][
-            "energy:ecp"
-        ]
+        lambda: est.evaluate_single_walker(
+            {}, data, EstimatorStats(), None, jax.random.key(9)
+        )[0]["energy:ecp"]
     )()
     jax.block_until_ready(energy)
     jax.effects_barrier()
@@ -455,7 +456,7 @@ def test_radial_cancellation_preserves_coordinate_jvp():
 
     def energy(r):
         walker = data.merge({"electrons": data.electrons.at[0, 0].set(r)})
-        stats, _ = est.evaluate_single_walker({}, walker, {}, None, key)
+        stats, _ = est.evaluate_single_walker({}, walker, EstimatorStats(), None, key)
         return stats["energy:ecp"]
 
     radius = jnp.array(1.0)
@@ -681,13 +682,13 @@ def test_element_rules_sharded_matches_single_walker(precision):
     est.init(data, jax.random.key(0))
 
     def evaluate(x):
-        return est.evaluate_batch_walkers(
+        return est.evaluate_batch(
             {},
             BatchedData(data.merge({"electrons": x}), ["electrons"]),
-            {},
+            EstimatorStats(),
             None,
             jax.random.key(9),
-        )[0]["energy:ecp"]
+        )[0].local["energy:ecp"]
 
     x = jax.device_put(x, parallel_jax.make_sharding(parallel_jax.DATA_PARTITION))
     actual = parallel_jax.jit_sharded(
@@ -699,7 +700,7 @@ def test_element_rules_sharded_matches_single_walker(precision):
     keys = list(jax.random.split(jax.random.key(9), 3)) * jax.device_count()
     single = jax.jit(
         lambda walker, key: est.evaluate_single_walker(
-            {}, data.merge({"electrons": walker}), {}, None, key
+            {}, data.merge({"electrons": walker}), EstimatorStats(), None, key
         )[0]["energy:ecp"]
     )
     expected = jnp.stack(

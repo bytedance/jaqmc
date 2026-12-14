@@ -1,6 +1,6 @@
 # Loss and gradient
 
-During VMC training, gradient-enabled estimators ({class}`~jaqmc.estimator.total_energy.TotalEnergy`, {class}`~jaqmc.estimator.overlap.Overlap`, {class}`~jaqmc.estimator.spin.SpinSquared`, and {class}`~jaqmc.estimator.angular_momentum.SphericalAngularMomentum`) compute parameter gradients for VMC optimization using the shared helpers in {mod}`jaqmc.estimator.loss_grad`.
+During VMC training, {class}`~jaqmc.estimator.loss_grad.LossGrad` computes parameter gradients for VMC optimization by combining weighted terms contributed via {func}`~jaqmc.estimator.loss_grad.loss_term` by gradient-enabled estimators ({class}`~jaqmc.estimator.total_energy.TotalEnergy`, {class}`~jaqmc.estimator.overlap.Overlap`, {class}`~jaqmc.estimator.spin.SpinSquared`, and {class}`~jaqmc.estimator.angular_momentum.SphericalAngularMomentum`).
 
 ## VMC energy gradient
 
@@ -43,7 +43,7 @@ $$
 
 For $\theta$-independent Hermitian operators (`TotalEnergy`, `Overlap`, and `SphericalAngularMomentum`), the explicit operator derivative $\langle \nabla_\theta \hat{\mathcal{O}} \rangle$ vanishes. An estimator can also differentiate the local observable $\mathcal{O}_L$ directly with respect to both $|\psi_\theta|^2$ and $\theta$, as used by {class}`~jaqmc.estimator.spin.SpinSquared` (see <project:spin.md> and {mod}`jaqmc.estimator.loss_grad`).
 
-During training, {class}`~jaqmc.estimator.loss_grad.LossGrad` sums all active weighted local observables $w\, f'(\langle \mathcal{O}_L \rangle)\, \mathcal{O}_L$ into a single effective local Hamiltonian $H_{\text{eff},L}$ while keeping `total_energy` as the unpenalized variational energy, and adds any direct parameter gradients separately under the same outlier mask.
+During training, {class}`~jaqmc.estimator.loss_grad.LossGrad` sums all active weighted local observables $w\, f'(\langle \operatorname{Re}\mathcal{O}_L \rangle)\, \mathcal{O}_L$ into a single effective local Hamiltonian $H_{\text{eff},L}$ while keeping `total_energy` as the unpenalized variational energy. Per-walker direct parameter gradients are averaged over the walkers that pass the outlier filter below (zeroing clipped or NaN walkers) and added to the covariance gradient, while already-reduced direct gradients from {class}`~jaqmc.estimator.EstimatorStats` (`step_reduced`, as used by pretraining) are added directly.
 
 ## Outlier clipping
 

@@ -4,14 +4,14 @@
 """Shared orbital-reference pretraining utilities."""
 
 from collections.abc import Callable
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 import jax
 from jax import numpy as jnp
 
-from jaqmc.array_types import Params
-from jaqmc.data import Data
-from jaqmc.estimator.base import Estimator, PerWalkerEstimator
+from jaqmc.array_types import Params, PRNGKey
+from jaqmc.data import BatchedData, Data
+from jaqmc.estimator.base import Estimator, EstimatorStats
 from jaqmc.utils import parallel_jax
 from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.wiring import runtime_dep, wire
@@ -33,7 +33,7 @@ class OrbitalReference(Protocol):
 
 
 @configurable_dataclass
-class PretrainLossEstimator(PerWalkerEstimator):
+class PretrainLossEstimator(Estimator):
     """Estimator matching neural-network orbitals to a reference.
 
     Args:
@@ -51,9 +51,9 @@ class PretrainLossEstimator(PerWalkerEstimator):
     nspins: tuple[int, int] = runtime_dep()
     full_det: bool = False
 
-    def evaluate_single_walker(self, params, data, prev_walker_stats, state, rngs):
-        del prev_walker_stats, rngs
+    def _single_walker_loss(self, params: Params, data: Data) -> jnp.ndarray:
         target = self.orbital_ref.eval_orbitals(data["electrons"], self.nspins)
+        orbitals = self.orbitals_fn(params, data)
         if self.full_det:
             na = target[0].shape[-2]
             nb = target[1].shape[-2]
@@ -63,28 +63,44 @@ class PretrainLossEstimator(PerWalkerEstimator):
                     [jnp.zeros((nb, na)), target[1]],
                 ]
             )
+            return jnp.mean(jnp.abs(concat_target - orbitals) ** 2)
+        losses = [
+            jnp.mean(jnp.abs(target_spin - orbital_spin) ** 2)
+            for count, target_spin, orbital_spin in zip(
+                self.nspins, target, orbitals, strict=True
+            )
+            if count
+        ]
+        return jnp.sum(jnp.stack(losses)) if losses else jnp.array(0.0)
 
-        def loss_fn(current_params):
-            orbitals = self.orbitals_fn(current_params, data)
-            if self.full_det:
-                return jnp.mean(jnp.abs(concat_target - orbitals) ** 2)
-            losses = [
-                jnp.mean(jnp.abs(target_spin - orbital_spin) ** 2)
-                for count, target_spin, orbital_spin in zip(
-                    self.nspins, target, orbitals, strict=True
-                )
-                if count
-            ]
-            return jnp.sum(jnp.stack(losses)) if losses else jnp.array(0.0)
+    def evaluate_batch(
+        self,
+        params: Params,
+        batched_data: BatchedData,
+        prev_stats: EstimatorStats,
+        state: Any,
+        rngs: PRNGKey,
+    ) -> tuple[EstimatorStats, Any]:
+        del prev_stats, rngs
+
+        def batch_loss(current_params: Params) -> jnp.ndarray:
+            per_walker = jax.vmap(
+                self._single_walker_loss,
+                in_axes=(None, batched_data.vmap_axis),
+            )(current_params, batched_data.data)
+            return jnp.mean(per_walker)
 
         # Wrap params with pvary so grads inherit the correct (varying) sharding.
         # grads varies across the batch axis but params does not, and without pvary
         # the JAX compiler can miscompile this (observed in JAX 0.8.1).
-        loss, grads = jax.value_and_grad(loss_fn)(parallel_jax.pvary(params))
-        return {
-            "aux:loss:pretrain": loss,
-            "aux:direct_grad:pretrain": grads,
-        }, state
+        loss, grads = jax.value_and_grad(batch_loss)(parallel_jax.pvary(params))
+        loss, grads = parallel_jax.pmean((loss, grads))
+        return EstimatorStats(
+            step_reduced={
+                "aux:loss:pretrain": loss,
+                "aux:direct_grad:pretrain": grads,
+            }
+        ), state
 
 
 def make_pretrain_log_amplitude[DataT: Data](

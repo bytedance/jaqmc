@@ -99,7 +99,7 @@ class EuclideanKinetic(PerWalkerEstimator):
     f_log_psi: NumericWavefunctionEvaluate = runtime_dep()  # required runtime dep
     data_field: str = runtime_dep(default="electrons")  # optional runtime dep
 
-    def evaluate_single_walker(self, params, data, prev_walker_stats, state, rngs):
+    def evaluate_single_walker(self, params, data, prev_stats, state, rngs):
         # Uses self.f_log_psi to compute the Laplacian of log|psi|
         ...
         return {"energy:kinetic": kinetic_energy}, state
