@@ -110,7 +110,13 @@ The `--dry-run` option exits before writing the job directory.
 
 ## PySCF references
 
-PySCF is the default solid reference solver.
+PySCF is the default solid reference solver. The generated job solves the
+primitive cell on the supercell k-point mesh, scaling `system.total_charge`
+and `system.s_z` to the supercell automatically. Because PySCF solves directly
+for the supercell electron and spin counts across the k-point mesh, it handles
+supercells with fractional per-primitive-cell spin counts (such as an
+odd-electron primitive cell in an even-scale `s_z: 0` supercell) without
+smearing.
 
 ### PySCF solver options
 
@@ -296,7 +302,7 @@ The QE solver is selected by setting `solver.module=qe`.
    :scope: solid-qe-reference
 ```
 
-### Metallic QE references
+### Smearing and metallic references
 
 For metallic systems, `solver.smearing` enables QE smearing and
 `solver.degauss` specifies a positive width in Rydberg. The [QE input
@@ -310,10 +316,17 @@ solver:
   degauss: 0.01
 ```
 
-The value `smearing: off` selects fixed occupations. The converted reference
-is a single determinant and requires an integer electron count for each spin.
-When QE reports fractional occupations, conversion logs a warning and fills
-the lowest-energy orbitals across the full k-point mesh separately for each spin.
+By default, `smearing: off` selects fixed occupations in QE, which require
+integer spin-up and spin-down electron counts per primitive cell. Supercells
+whose primitive cell has fractional electron counts per spin channel (such as
+an odd-electron primitive cell in an even-scale `s_z: 0`
+[supercell](index.md#supercell-expansion)) therefore require `smearing` to be
+enabled.
+
+The converted JaQMC reference is a single determinant across the full supercell
+and requires integer spin-up and spin-down electron counts in the supercell.
+When QE reports fractional occupations, conversion logs a warning and fills the
+lowest-energy orbitals across the full k-point mesh separately for each spin.
 
 Conversion accounts for QE's k-point weights and spin degeneracy when
 determining electron counts and checks the weighted total against the
@@ -321,15 +334,14 @@ electron count reported by QE.
 
 ### Generated QE input constraints
 
-JaQMC writes an explicit, unreduced QMC
-[twisted-supercell](../../guide/periodic-boundaries.md) k-point list and sets
-`nosym=.true.` and `noinv=.true.`. Conversion requires finite, positive,
-uniform k-point weights. K-point lists with unequal
-weights or zero-weight band-path points cannot be converted.
-QE k-point weights cannot recover the plane-wave coefficients omitted from a
-symmetry- or time-reversal-reduced mesh. Existing conventional QE outputs that
-used either reduction cannot be converted.
-
-A nonzero `system.s_z` selects collinear spin (`nspin = 2`) and sets
-`tot_magnetization` to `n_alpha - n_beta`. The generated k-point list is the QMC
-twisted-supercell mesh, not a separate DFT k-grid.
+- **K-point mesh and symmetry:** JaQMC writes an explicit, unreduced QMC
+  [twisted-supercell](../../guide/periodic-boundaries.md) k-point list (not a
+  separate DFT k-grid) and sets `nosym=.true.` and `noinv=.true.`. Conversion
+  requires finite, positive, uniform k-point weights, so k-point lists with
+  unequal weights or zero-weight band-path points cannot be converted. Because
+  QE k-point weights cannot recover plane-wave coefficients omitted from a
+  symmetry- or time-reversal-reduced mesh, existing conventional QE outputs
+  that used either reduction cannot be converted.
+- **Collinear spin:** A nonzero `system.s_z` selects collinear spin
+  (`nspin = 2`) and sets `tot_magnetization` to `2 * system.s_z` per primitive
+  cell.

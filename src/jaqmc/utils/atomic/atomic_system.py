@@ -47,11 +47,13 @@ class AtomicSystemConfig:
     """Shared configuration for atomic systems.
 
     Args:
-        total_charge: Net system charge. The simulated electron count is
-            ``sum(resolved_atom_charge) - total_charge`` after pseudopotential treatment
-            is resolved.
-        s_z: Total spin along the z direction for the explicitly simulated electrons.
-            Namely, ``(n_alpha - n_beta) / 2``.
+        total_charge: Net charge of the configured cell (the molecule for
+            :class:`~jaqmc.app.molecule.config.base.MoleculeConfig`, or the
+            primitive cell for :class:`~jaqmc.app.solid.config.base.SolidConfig`).
+            The cell's simulated electron count is
+            ``sum(resolved_atom_charge) - total_charge`` after pseudopotential
+            treatment is resolved; periodic subclasses scale this count by the
+            supercell factor.
         pp: Pseudopotential specification. Can be None (no ECP nor PH),
             a string (same PP for all atoms, e.g., "ccecp", "ph"), or a dict
             mapping element symbols to pseudopotential names
@@ -63,7 +65,6 @@ class AtomicSystemConfig:
 
     pp: str | dict[str, str] | None = None
     total_charge: int = 0
-    s_z: float = 0
     electron_init_width: float = 1.0
 
     def __post_init__(self) -> None:
@@ -107,15 +108,6 @@ class AtomicSystemConfig:
                 f"got total_electron_count={total_electron_count}, "
                 f"total_charge={self.total_charge}."
             )
-        if not math.isclose(2 * self.s_z, round(2 * self.s_z)):
-            raise ValueError(f"s_z must be a half integer. Got {self.s_z!r}.")
-        if (
-            abs(2 * self.s_z) > total_electron_count
-            or round(total_electron_count + 2 * self.s_z) % 2 != 0
-        ):
-            raise ValueError(
-                f"Impossible s_z={self.s_z} for {total_electron_count} electrons."
-            )
 
         local_charge_sum = sum(init.local_charge for init in self.per_atom_init)
         if local_charge_sum != self.total_charge:
@@ -131,17 +123,6 @@ class AtomicSystemConfig:
     @property
     def per_atom_init(self) -> list[AtomInitialization]:
         raise NotImplementedError()
-
-    @property
-    def spin_imbalance(self) -> int:
-        """Total spin imbalance ``n_alpha - n_beta``."""
-        return round(2 * self.s_z)
-
-    @property
-    def electron_spins(self) -> tuple[int, int]:
-        """Resolved system-wide ``(n_alpha, n_beta)`` electron counts."""
-        nelec = sum(atom.charge for atom in self.atoms) - self.total_charge
-        return (nelec + self.spin_imbalance) // 2, (nelec - self.spin_imbalance) // 2
 
     @property
     def ecp_coefficients(self) -> dict[str, Any]:

@@ -1,6 +1,7 @@
 # Copyright (c) 2025-2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
+import math
 from dataclasses import field
 from typing import Protocol
 
@@ -11,7 +12,12 @@ from jaqmc.utils.atomic import Atom, AtomicSystemConfig, AtomInitialization
 from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.units import ONE_ANGSTROM_IN_BOHR, LengthUnit
 
-__all__ = ["SolidAtomConfig", "SolidConfig"]
+__all__ = ["SolidConfig"]
+__all__ += [
+    "LatticeParameters",
+    "LatticeVectors",
+    "SolidAtomConfig",
+]
 
 
 @configurable_dataclass(kw_only=False)
@@ -19,12 +25,13 @@ class SolidAtomConfig:
     """Input configuration for one primitive-cell atom in fractional coordinates.
 
     Args:
-        symbol: Element symbol (e.g. ``"Li"``, ``"H"``).
-        frac_coords: Fractional coordinates ``[u, v, w]`` with each entry in
-            ``[0, 1)``.
-        charge: Optional effective nuclear charge overriding the default from
-            element atomic number and pseudopotential core electrons.
-        initialization: Per-atom electron initialization settings.
+        symbol: Chemical element symbol (e.g. ``"Li"``, ``"H"``).
+        frac_coords: 3D fractional coordinates in ``[0, 1)`` relative to the
+            primitive-cell lattice vectors.
+        charge: Optional explicit effective charge seen by the simulated electrons.
+            When omitted, it is derived from the element and the configured
+            pseudopotential treatment.
+        initialization: Optional per-atom hints used only for electron initialization.
     """
 
     symbol: str
@@ -54,9 +61,9 @@ class LatticeVectors(LatticeSpec):
     """Primitive-cell lattice specified by three Cartesian vectors.
 
     Args:
-        a: First primitive lattice vector ``(x, y, z)``.
-        b: Second primitive lattice vector ``(x, y, z)``.
-        c: Third primitive lattice vector ``(x, y, z)``.
+        a: First primitive-cell lattice vector in the enclosing system unit.
+        b: Second primitive-cell lattice vector in the enclosing system unit.
+        c: Third primitive-cell lattice vector in the enclosing system unit.
     """
 
     a: tuple[float | int, float | int, float | int]
@@ -72,9 +79,9 @@ class LatticeParameters(LatticeSpec):
     """Primitive-cell lattice specified by edge lengths and angles (in degrees).
 
     Args:
-        a: Length of the first primitive lattice vector.
-        b: Length of the second primitive lattice vector.
-        c: Length of the third primitive lattice vector.
+        a: Length of the first primitive-cell vector in the enclosing system unit.
+        b: Length of the second primitive-cell vector in the enclosing system unit.
+        c: Length of the third primitive-cell vector in the enclosing system unit.
         alpha: Angle between ``b`` and ``c`` in degrees.
         beta: Angle between ``a`` and ``c`` in degrees.
         gamma: Angle between ``a`` and ``b`` in degrees.
@@ -118,6 +125,13 @@ class SolidConfig(AtomicSystemConfig):
     :class:`~jaqmc.utils.atomic.atomic_system.AtomicSystemConfig`.
 
     Args:
+        total_charge: Net charge of the primitive cell. The primitive-cell
+            simulated electron count is ``sum(resolved_atom_charge) - total_charge``
+            after pseudopotential treatment is resolved, and the supercell electron
+            count scales this by ``abs(det(supercell_matrix))``.
+        s_z: Spin along the z direction per primitive cell for the explicitly
+            simulated electrons. Across the supercell, ``(n_alpha - n_beta) / 2``
+            is ``s_z * abs(det(supercell_matrix))``.
         atoms: Primitive-cell atom basis in fractional coordinates.
         lattice: Primitive-cell lattice, given either as direct vectors
             (``a``, ``b``, ``c``) or as cell parameters (``a``, ``b``, ``c``,
@@ -127,6 +141,7 @@ class SolidConfig(AtomicSystemConfig):
         unit: Length unit applied to lattice vectors.
     """
 
+    s_z: float = 0
     lattice: LatticeVectors | LatticeParameters = field(
         default_factory=lambda: LatticeParameters(a=2, b=2, c=2)
     )
@@ -157,22 +172,53 @@ class SolidConfig(AtomicSystemConfig):
         if round(float(np.linalg.det(supercell_arr))) == 0:
             raise ValueError("supercell_matrix must be non-singular.")
 
+        scaled_imbalance = 2 * self.scale * self.s_z
+        if not math.isclose(scaled_imbalance, round(scaled_imbalance)):
+            raise ValueError(
+                f"s_z * scale must be a half integer (scale={self.scale}). "
+                f"Got s_z={self.s_z!r}."
+            )
+        nelec = (
+            sum(atom.charge for atom in self.atoms) - self.total_charge
+        ) * self.scale
+        if abs(self.spin_imbalance) > nelec or (nelec + self.spin_imbalance) % 2 != 0:
+            raise ValueError(
+                f"Impossible s_z={self.s_z} (scale={self.scale}) for {nelec} electrons."
+            )
+
     @property
     def lattice_vectors(self) -> np.ndarray:
+        """``(3, 3)`` primitive-cell lattice vectors in Bohr."""
         if self.unit == LengthUnit.bohr:
             return self.lattice.to_array()
         return self.lattice.to_array() * ONE_ANGSTROM_IN_BOHR
 
     @property
     def supercell_lattice(self) -> np.ndarray:
+        """``(3, 3)`` supercell lattice vectors in Bohr."""
         return np.dot(np.asarray(self.supercell_matrix), self.lattice_vectors)
 
     @property
     def scale(self) -> int:
+        """Number of primitive cells in the supercell."""
         return abs(round(np.linalg.det(self.supercell_matrix)))
 
     @property
+    def spin_imbalance(self) -> int:
+        """Supercell spin imbalance ``n_alpha - n_beta``."""
+        return round(2 * self.scale * self.s_z)
+
+    @property
+    def electron_spins(self) -> tuple[int, int]:
+        """Resolved supercell ``(n_alpha, n_beta)`` electron counts."""
+        nelec = (
+            sum(atom.charge for atom in self.atoms) - self.total_charge
+        ) * self.scale
+        return (nelec + self.spin_imbalance) // 2, (nelec - self.spin_imbalance) // 2
+
+    @property
     def atoms(self) -> list[Atom]:
+        """Resolved primitive-cell atoms with Cartesian coordinates in Bohr."""
         return [
             Atom(
                 symbol=atom.symbol,

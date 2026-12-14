@@ -57,12 +57,15 @@ def data_init(config: SolidConfig, size: int, rngs: PRNGKey) -> BatchedData[Soli
 
     rngs_position, rngs_spins = jax.random.split(rngs)
     initial_spins_per_atom = distribute_spins(
-        rngs_spins, atoms, config.per_atom_init, config.electron_spins
+        rngs_spins,
+        atoms * config.scale,
+        config.per_atom_init * config.scale,
+        config.electron_spins,
     )
     electron_positions = initialize_electrons_gaussian(
         rngs_position,
         super_atom_coords,
-        initial_spins_per_atom * config.scale,
+        initial_spins_per_atom,
         size,
         config.electron_init_width,
     )

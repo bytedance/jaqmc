@@ -4,6 +4,7 @@
 import inspect
 import sys
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from typing import Annotated, Any, Protocol, runtime_checkable
 
 import pytest
@@ -692,3 +693,39 @@ def test_undecorated_dataclass_subclass_is_rejected():
         parse_config(
             ModuleSchema, {"choice": {"module": f"{__name__}:UndecoratedSubclass"}}
         )
+
+
+def test_float_fields_accept_fractions_without_affecting_str_fields():
+    @configurable_dataclass
+    class FractionSchema:
+        value: float = 0.0
+        optional: float | None = None
+        coords: list[float] = field(default_factory=lambda: [0.0, 0.0])
+        weights: dict[str, float] = field(default_factory=dict)
+        label: str = ""
+
+    parsed = parse_config(
+        FractionSchema,
+        {
+            "optional": "-1/4",
+            "coords": ["1/3", "-2/3"],
+            "weights": {"a": "1/5"},
+            "label": "2026/12",
+        },
+        dotlist=["value=1/6"],
+    )
+    assert isinstance(parsed.value, float)
+    assert parsed.value == pytest.approx(1 / 6)
+    assert parsed.optional == pytest.approx(-0.25)
+    assert parsed.coords == pytest.approx([1 / 3, -2 / 3])
+    assert parsed.weights == {"a": pytest.approx(0.2)}
+    assert parsed.label == "2026/12"
+    assert config_to_dict(parsed)["value"] == pytest.approx(1 / 6)
+
+    from_fraction = parse_config(FractionSchema, {"value": Fraction(-1, 6)})
+    assert isinstance(from_fraction.value, float)
+    assert from_fraction.value == pytest.approx(-1 / 6)
+
+    for invalid in ("1/0", "1/2/3", "a/b"):
+        with pytest.raises(ValidationError):
+            parse_config(FractionSchema, {"value": invalid})

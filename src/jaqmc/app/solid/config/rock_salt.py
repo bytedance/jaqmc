@@ -34,8 +34,9 @@ class RockSaltBuilder:
         lattice_constant: Lattice constant.
         unit: Unit of the lattice constant ('angstrom' or 'bohr').
         supercell: Supercell dimensions [nx, ny, nz]. Defaults to [1, 1, 1].
-        s_z: Total spin along the z direction of the explicit primitive-cell
-            electrons.
+        s_z: Spin along the z direction per primitive cell for the explicitly
+            simulated electrons. Across the supercell, ``(n_alpha - n_beta) / 2``
+            scales ``s_z`` by ``prod(supercell)``.
         pp: Pseudopotential specification. Can be ``None`` (all-electron),
             a string (e.g., ``"ccecp"``), or a per-element mapping
             (e.g., ``{"Li": "ccecp"}``).

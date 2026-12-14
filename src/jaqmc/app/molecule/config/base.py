@@ -1,6 +1,7 @@
 # Copyright (c) 2025-2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
+import math
 from dataclasses import field
 from typing import Literal
 
@@ -14,6 +15,7 @@ __all__ = [
     "MoleculeConfig",
     "MoleculeSolverConfig",
 ]
+__all__ += ["AtomConfig"]
 
 
 @configurable_dataclass(kw_only=False)
@@ -47,6 +49,8 @@ class MoleculeConfig(AtomicSystemConfig):
     """Configuration for arbitrary molecules.
 
     Args:
+        s_z: Total spin along the z direction for the explicitly simulated electrons.
+            Namely, ``(n_alpha - n_beta) / 2``.
         unit: Length unit used by the geometry inputs.
         atoms: Atoms in the molecule, given as a list of
             :class:`AtomConfig` entries.
@@ -54,6 +58,7 @@ class MoleculeConfig(AtomicSystemConfig):
             initializing electron positions.
     """
 
+    s_z: float = 0
     unit: LengthUnit = LengthUnit.bohr
     atom_configs: list[AtomConfig] = Field(
         alias="atoms",
@@ -61,8 +66,28 @@ class MoleculeConfig(AtomicSystemConfig):
     )
     electron_init_width: float = 1.0
 
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not math.isclose(2 * self.s_z, round(2 * self.s_z)):
+            raise ValueError(f"s_z must be a half integer. Got {self.s_z!r}.")
+        nelec = sum(atom.charge for atom in self.atoms) - self.total_charge
+        if abs(self.spin_imbalance) > nelec or (nelec + self.spin_imbalance) % 2 != 0:
+            raise ValueError(f"Impossible s_z={self.s_z} for {nelec} electrons.")
+
+    @property
+    def spin_imbalance(self) -> int:
+        """Total spin imbalance ``n_alpha - n_beta``."""
+        return round(2 * self.s_z)
+
+    @property
+    def electron_spins(self) -> tuple[int, int]:
+        """Resolved system-wide ``(n_alpha, n_beta)`` electron counts."""
+        nelec = sum(atom.charge for atom in self.atoms) - self.total_charge
+        return (nelec + self.spin_imbalance) // 2, (nelec - self.spin_imbalance) // 2
+
     @property
     def atoms(self) -> list[Atom]:
+        """Resolved atoms with Cartesian coordinates in Bohr."""
         return [
             Atom(
                 symbol=atom.symbol,

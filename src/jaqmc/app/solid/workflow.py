@@ -120,15 +120,10 @@ class SolidPretrainConfig(VMCPretrainConfig):
     sample_fraction: float = 1.0
 
 
-def _supercell_spins(system: SolidConfig) -> tuple[int, int]:
-    n_up, n_down = system.electron_spins
-    return n_up * system.scale, n_down * system.scale
-
-
 def _configure_system(
     system: SolidConfig, wf: SolidWavefunctionLike
 ) -> SamplingProposal:
-    wf.nspins = _supercell_spins(system)
+    wf.nspins = system.electron_spins
     wf.primitive_lattice = jnp.asarray(system.lattice_vectors)
     wf.simulation_lattice = jnp.asarray(system.supercell_lattice)
     return make_pbc_gaussian_proposal(jnp.asarray(system.supercell_lattice))
@@ -198,7 +193,7 @@ def _wire_estimators(
     energy.ph.atom_symbols = symbols
     energy.ph.ph = list(system.ph_elements)
     energy.ph.distance_fn = build_distance_fn(lattice)
-    settings.spin.n_up, settings.spin.n_down = _supercell_spins(system)
+    settings.spin.n_up, settings.spin.n_down = system.electron_spins
     settings.spin.phase_logpsi = wf.phase_logpsi
     for ref in filter(None, settings.overlap.states.values()):
         if ref.wf is not None:
@@ -285,7 +280,7 @@ class SolidTrainWorkflow(SolidWorkflowBase, VMCWorkflow):
     def _build_pretrain_stage(
         self, reference: SolidReference, system: SolidConfig
     ) -> VMCWorkStage:
-        nspins = _supercell_spins(system)
+        nspins = system.electron_spins
         loss = make_pretrain_loss(
             orbitals_fn=self.wf.orbitals,
             orbital_ref=reference,
