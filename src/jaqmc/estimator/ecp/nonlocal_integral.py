@@ -349,22 +349,18 @@ def legendre_polynomials(x: jnp.ndarray, num_l: int) -> jnp.ndarray:
         num_l: Number of Legendre polynomials to evaluate.
 
     Returns:
-        Array of shape (num_l, *x.shape).
-
-    Raises:
-        ValueError: If ``num_l`` exceeds the number of hardcoded polynomials.
+        Array of shape (num_l, *x.shape), computed by the pole-free three-term
+        recurrence.
     """
-    if num_l > 3:
-        raise ValueError(
-            f"Legendre polynomials up to l=2 are supported, "
-            f"but num_l={num_l} was requested."
-        )
     if num_l <= 0:
         return jnp.zeros((0, *x.shape), dtype=x.dtype)
 
-    all_polys = [
-        jnp.ones_like(x),
-        x,
-        (3 * x**2 - 1) / 2,
-    ]
-    return jnp.stack(all_polys[:num_l], axis=0)
+    polynomials = [jnp.ones_like(x)]
+    if num_l > 1:
+        polynomials.append(x)
+    for angular_l in range(1, num_l - 1):
+        polynomials.append(
+            ((2 * angular_l + 1) * x * polynomials[-1] - angular_l * polynomials[-2])
+            / (angular_l + 1)
+        )
+    return jnp.stack(polynomials, axis=0)

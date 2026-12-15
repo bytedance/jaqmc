@@ -176,7 +176,7 @@ pygments==2.20.0
     #   jaqmc
     #   pytest
     #   rich
-pyscf==2.12.1
+pyscf==2.13.0
     # via jaqmc
 pytest==9.0.3
     # via

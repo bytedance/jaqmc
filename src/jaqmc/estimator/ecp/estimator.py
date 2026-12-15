@@ -173,7 +173,7 @@ class ECPEnergy(PerWalkerEstimator):
         # PySCF uses l=-1 for local, l=0,1,... for semi-local.
         # We map l → l+1 in from_pyscf, so num_channels = max_l + 2.
         num_channels = max(
-            max(ang_l for ang_l, _ in channels) + 2
+            max((ang_l for ang_l, _ in channels), default=-1) + 2
             for _, channels in ecp_coefficients.values()
         )
         self._ecp_radial = ECPRadial.from_pyscf(
@@ -373,7 +373,9 @@ class ECPRadial:
         ecp_atom_indices: list[int],
         num_channels: int,
     ) -> Self:
-        """Convert PySCF ECP format to internal padded format.
+        """Convert 2-column or 3-column PySCF ECP terms to padded scalar arrays.
+
+        Only the first two columns (exponent and AREP coefficient) are used.
 
         PySCF ECP structure (``mol._ecp``)::
 
@@ -401,17 +403,22 @@ class ECPRadial:
 
         Returns:
             ECPRadial with padded arrays.
+
+        Raises:
+            ValueError: If any radial term does not have 2 or 3 columns.
         """
-        # Count max terms per channel across all atoms
-        max_terms = 0
-        for atom_idx in ecp_atom_indices:
+        # Repeated blocks for the same atom/channel accumulate, not overwrite.
+        n_atoms = len(ecp_atom_indices)
+        channel_term_counts = np.zeros((n_atoms, num_channels), dtype=np.intp)
+        for i, atom_idx in enumerate(ecp_atom_indices):
             sym = atom_symbols[atom_idx]
-            for _, radial_terms in ecp_coefficients[sym][1]:
-                n_terms = sum(len(power_group) for power_group in radial_terms)
-                max_terms = max(max_terms, n_terms)
+            for pyscf_l, radial_terms in ecp_coefficients[sym][1]:
+                channel_term_counts[i, pyscf_l + 1] += sum(
+                    len(power_group) for power_group in radial_terms
+                )
+        max_terms = int(channel_term_counts.max(initial=0))
 
         # Build padded arrays
-        n_atoms = len(ecp_atom_indices)
         alphas = np.zeros((n_atoms, num_channels, max_terms))
         coeffs = np.zeros((n_atoms, num_channels, max_terms))
         powers = np.zeros((n_atoms, num_channels, max_terms))
@@ -423,17 +430,24 @@ class ECPRadial:
         # semi-local channels.  We map l → channel_idx = l + 1 so that
         # channel 0 is always the local potential (used by evaluate_single_walker
         # as `radial_values[..., 0]`) and channels 1+ are nonlocal.
+        term_idx_by_channel = np.zeros((n_atoms, num_channels), dtype=np.intp)
         for i, atom_idx in enumerate(ecp_atom_indices):
             sym = atom_symbols[atom_idx]
             for pyscf_l, radial_terms in ecp_coefficients[sym][1]:
                 channel_idx = pyscf_l + 1
-                term_idx = 0
+                term_idx = int(term_idx_by_channel[i, channel_idx])
                 for power_idx, power_group in enumerate(radial_terms):
-                    for alpha, coeff in power_group:
-                        alphas[i, channel_idx, term_idx] = alpha
-                        coeffs[i, channel_idx, term_idx] = coeff
+                    for term in power_group:
+                        if len(term) not in (2, 3):
+                            raise ValueError(
+                                f"ECP radial term for element {sym!r} (l={pyscf_l}) "
+                                f"must have 2 or 3 columns, got {len(term)}: {term!r}."
+                            )
+                        alphas[i, channel_idx, term_idx] = term[0]
+                        coeffs[i, channel_idx, term_idx] = term[1]
                         powers[i, channel_idx, term_idx] = power_idx - 2
                         term_idx += 1
+                term_idx_by_channel[i, channel_idx] = term_idx
 
         return cls(
             alphas=jnp.array(alphas),
