@@ -38,9 +38,6 @@ where $r = |\mathbf{r} - \mathbf{R}|$ is the electron-atom distance, $\mathbf{r}
 
 ## Computational details
 
-Legendre projectors support arbitrary angular momentum through a pole-free
-three-term recurrence, including heavy-element $f$ and $g$ channels.
-
 **Spherical quadrature rules.** `quadrature_id` accepts a global rule or a
 mapping from element symbols to rules. For a system with nonlocal ECP
 channels on C and Cl:
