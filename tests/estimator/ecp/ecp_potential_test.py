@@ -15,6 +15,7 @@ Tests ``_select_nearest_cores`` for correct distance-based filtering.
 
 from typing import ClassVar
 
+import jax
 import numpy as np
 from jax import numpy as jnp
 
@@ -289,3 +290,28 @@ class TestPySCFChannelMapping:
         np.testing.assert_allclose(ecp.alphas[0, 1, 0], 1.0)
         np.testing.assert_allclose(ecp.coeffs[0, 1, 0], 5.0)
         np.testing.assert_allclose(ecp.powers[0, 1, 0], 0.0)  # power_idx=2 → 2-2 = 0
+
+    def test_duplicate_channels_accumulate_arep_from_two_and_three_columns(self):
+        """Repeated blocks accumulate per channel and ignore the third SO column."""
+        coefficients = {
+            "Li": [
+                2,
+                [
+                    (-1, [[], [[1.0, 2.0, 99.0]]]),
+                    (3, [[], [], [[0.5, 3.0]]]),
+                    (-1, [[], [], [[2.0, -4.0]]]),
+                    (3, [[], [], [[1.5, 5.0, -99.0]]]),
+                ],
+            ],
+            "Na": [10, [(-1, [[], [], [[0.2, 7.0]]])]],
+        }
+        radial = ECPRadial.from_pyscf(coefficients, ["Li", "Na", "Li"], [0, 1, 2], 5)
+        distances = jnp.array([[0.7, 1.1, 1.3]])
+        actual, active = jax.jit(radial.evaluate_with_activity)(distances)
+        expected = np.zeros((1, 3, 5))
+        for atom, r in ((0, 0.7), (2, 1.3)):
+            expected[0, atom, 0] = 2 / r * np.exp(-(r**2)) - 4 * np.exp(-2 * r**2)
+            expected[0, atom, 4] = 3 * np.exp(-0.5 * r**2) + 5 * np.exp(-1.5 * r**2)
+        expected[0, 1, 0] = 7 * np.exp(-0.2 * 1.1**2)
+        np.testing.assert_allclose(actual, expected, atol=1e-6, rtol=1e-6)
+        np.testing.assert_array_equal(active, [[True, False, True]])

@@ -19,10 +19,14 @@ import jax
 import numpy as np
 import pytest
 from jax import numpy as jnp
+from scipy.special import eval_legendre
 
 from jaqmc.app.molecule.data import MoleculeData
 from jaqmc.estimator.ecp.estimator import ECPEnergy
-from jaqmc.estimator.ecp.nonlocal_integral import make_nonlocal_integral
+from jaqmc.estimator.ecp.nonlocal_integral import (
+    legendre_polynomials,
+    make_nonlocal_integral,
+)
 from jaqmc.estimator.ecp.quadrature import (
     ECPQuadrature,
     Icosahedron,
@@ -765,3 +769,77 @@ def test_nonlocal_integral_rejects_nonpositive_sizes(
         make_nonlocal_integral(
             2, Tetrahedron(4), tile_size=tile_size, max_points_per_electron=max_points
         )
+
+
+@pytest.mark.x64_modes
+def test_legendre_recurrence_matches_scipy_at_poles_and_interior() -> None:
+    """Pole-free recurrence matches scipy for arbitrary angular momentum."""
+    x = jnp.array([-1.0, -0.99999, -0.37, 0.0, 0.73, 0.99999, 1.0])
+    actual = jax.jit(lambda points: legendre_polynomials(points, 13))(x)
+    expected = np.stack(
+        [eval_legendre(angular_l, np.asarray(x)) for angular_l in range(13)]
+    )
+    tolerance = 2e-13 if x.dtype == jnp.float64 else 3e-6
+    np.testing.assert_allclose(actual, expected, atol=tolerance, rtol=tolerance)
+
+
+@pytest.mark.x64_modes
+@pytest.mark.parametrize("angular_l", [3, 4])
+def test_high_channel_integral_matches_analytic_projection(angular_l: int) -> None:
+    """A polynomial wavefunction isolates the f/g channel with its 2l+1 factor."""
+    electrons = jnp.array([[0.0, 0.0, 1.0]])
+    coefficient = 0.2
+
+    def wavefunction(x: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
+        z = x[0, 2]
+        polynomial = (
+            (5 * z**3 - 3 * z) / 2
+            if angular_l == 3
+            else (35 * z**4 - 30 * z**2 + 3) / 8
+        )
+        return jnp.array(1.0), jnp.log1p(coefficient * polynomial)
+
+    integral = make_nonlocal_integral(6, Octahedron(50))
+    actual = jax.jit(
+        lambda: integral(
+            wavefunction, electrons, jnp.zeros((1, 1, 3)), jax.random.key(7)
+        )
+    )()
+    expected = np.zeros((1, 1, 5))
+    expected[0, 0, 0] = 1 / (1 + coefficient)
+    expected[0, 0, angular_l] = coefficient / (1 + coefficient)
+    tolerance = 2e-13 if electrons.dtype == jnp.float64 else 2e-6
+    np.testing.assert_allclose(actual, expected, atol=tolerance, rtol=tolerance)
+
+
+def test_heavy_element_f_channel_ecp_energy_matches_analytic_constant_wf() -> None:
+    """Real Bi ccECP (max l=3) evaluates cleanly and isolates local + s terms."""
+    from pyscf import gto
+
+    ecp_coefficients = {"Bi": gto.basis.load_ecp("ccecp", "Bi")}
+    assert max(ang_l for ang_l, _ in ecp_coefficients["Bi"][1]) == 3
+
+    r = 1.2
+    data = MoleculeData(
+        electrons=jnp.array([[r, 0.0, 0.0]]),
+        atoms=jnp.zeros((1, 3)),
+        charges=jnp.array([5.0]),
+    )
+    est = ECPEnergy(
+        phase_logpsi=lambda params, walker, *, precision=None: (
+            jnp.array(1.0),
+            jnp.array(0.0),
+        ),
+        atom_symbols=["Bi"],
+        ecp_coefficients=ecp_coefficients,
+        quadrature_id=ECPQuadrature.octahedron_26,
+    )
+    actual = _evaluate_single_ecp(est, data)
+    expected = sum(
+        coeff * (r ** (power_idx - 2)) * np.exp(-alpha * r**2)
+        for ang_l, groups in ecp_coefficients["Bi"][1]
+        if ang_l in (-1, 0)
+        for power_idx, group in enumerate(groups)
+        for alpha, coeff in group
+    )
+    np.testing.assert_allclose(float(actual), expected, atol=1e-5, rtol=1e-5)

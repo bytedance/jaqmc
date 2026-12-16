@@ -1,11 +1,14 @@
 # Copyright (c) 2025-2026 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: Apache-2.0
 
+import numpy as np
 import pytest
+from pyscf import gto
 
 from jaqmc.app.molecule.config import AtomConfig, MoleculeConfig
 from jaqmc.app.molecule.config.diatomic import DiatomicBuilder
-from jaqmc.utils.atomic import PP_PH, core_electrons_by_pp
+from jaqmc.utils.atomic import PP_PH, Atom, core_electrons_by_pp
+from jaqmc.utils.atomic.pyscf import resolve_pyscf_basis, translate_pp_to_pyscf
 
 
 def test_core_electrons_by_pp_routes_all_electron_ecp_and_ph():
@@ -94,3 +97,55 @@ def test_diatomic_config_supports_ph_treatment():
     assert cfg.atoms[0].charge == 16
     assert cfg.atoms[1].charge == 1
     assert sum(cfg.electron_spins) == 17
+
+
+@pytest.mark.parametrize(
+    ("symbol", "core", "spin"),
+    [
+        ("Mo", 28, 6),
+        ("Bi", 78, 3),
+        ("Ce", 46, 2),
+    ],
+)
+def test_heavy_element_ccecp_and_default_spin(symbol, core, spin):
+    """Heavy ccECP atoms resolve core counts, default spins, and PySCF bases."""
+    atom = Atom(symbol, [0.0, 0.0, 0.0], pp="ccecp")
+    assert atom.core_electrons == core
+    assert atom.spin_config == ((atom.charge + spin) // 2, (atom.charge - spin) // 2)
+    basis = resolve_pyscf_basis([atom], None)
+    assert basis == {symbol: "ccecpccpvdz"}
+    mol = gto.M(
+        atom=[[symbol, atom.coords]],
+        basis=basis,
+        ecp=translate_pp_to_pyscf([atom], {}).ecp,
+        spin=spin,
+        verbose=0,
+    )
+    assert mol.nelec == atom.spin_config
+    assert np.isfinite(mol.intor("ECPscalar")).all()
+
+
+def test_heavy_ccecp_and_ph_mixture():
+    """Heavy ccECP elements compose cleanly with PH treatments."""
+    cfg = MoleculeConfig(
+        atoms=[
+            AtomConfig(symbol=s, coords=[0.0, 0.0, float(i)])
+            for i, s in enumerate(("Mo", "Fe", "S"))
+        ],
+        pp={"Mo": "ccecp", "Fe": "ph", "S": "ph"},
+        s_z=0,
+    )
+    assert [atom.charge for atom in cfg.atoms] == [14, 16, 6]
+    assert cfg.electron_spins == (18, 18)
+    assert cfg.ph_elements == {"Fe", "S"}
+    assert sorted(cfg.ecp_coefficients) == ["Mo"]
+    assert translate_pp_to_pyscf(cfg.atoms, {}).ecp == {
+        "Mo": "ccecp",
+        "Fe": "ccecp",
+        "S": "ccecp",
+    }
+    assert resolve_pyscf_basis(cfg.atoms, {}) == {
+        "Mo": "ccecpccpvdz",
+        "Fe": "ccecpccpvdz",
+        "S": "ccecpccpvdz",
+    }

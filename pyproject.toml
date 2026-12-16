@@ -39,7 +39,7 @@ dependencies = [
     "pydantic>=2.12.0",
     "optax>=0.2.5",
     "pygments>=2.19.2",
-    "pyscf>=2.11.0",
+    "pyscf>=2.13.0",
     "universal-pathlib>=0.3.6",
     "pandas>=3.0.1",
 ]
