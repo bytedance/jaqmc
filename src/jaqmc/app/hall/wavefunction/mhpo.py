@@ -184,10 +184,10 @@ class MHPO(HallWavefunction):
     Args:
         precision: ``standard`` follows array dtypes. ``fp16_jac`` uses FP32 neural
             evaluation and scaled FP16 Forward Laplacian Jacobian contractions.
-            ``fp16_mixed`` runs the backbone, monopole orbital projections, and
-            learned dressing in FP16 with the same contractions (retaining an FP32
-            residual stream when ``backbone="psiformer"``). Both nonstandard modes
-            retain FP32 Jastrow and complex determinant evaluation.
+            ``fp16_mixed`` runs neural projections in FP16 with the same
+            contractions while keeping numerically sensitive internal operations
+            in FP32. Both nonstandard modes retain FP32 Jastrow and complex
+            determinant evaluation.
         ndets: Number of determinants.
         num_heads: Number of attention heads.
         heads_dim: Dimension of each attention head.

@@ -49,7 +49,7 @@ wf:
 
 LapNet is a lower-cost alternative to Psiformer with similar accuracy on the reported benchmarks. It uses the same molecule input features, Slater-determinant output path, and built-in electron-electron Jastrow factor (`wf.jastrow`) as Psiformer, so switching from FermiNet is mostly a matter of changing `wf.module`.
 
-- **Precision modes (`wf.precision`)**: `standard`, `fp16_jac`, and `fp16_mixed`. In `fp16_mixed`, LapNet keeps its residual stream and LayerNorm reductions in FP32. When using `fp16_mixed` (either via `wf.precision` or a consumer override such as `sampler.wavefunction_precision=fp16_mixed`), setting `wf.use_layernorm=true` is recommended so intermediate attention and MLP activations stay well-scaled in FP16.
+- **Precision modes (`wf.precision`)**: `standard`, `fp16_jac`, and `fp16_mixed`. When using `fp16_mixed` (either via `wf.precision` or a consumer override such as `sampler.wavefunction_precision=fp16_mixed`), setting `wf.use_layernorm=true` is recommended so intermediate attention and MLP activations stay well-scaled in FP16.
 - **Paper**: [A computational framework for neural network-based variational Monte Carlo with Forward Laplacian](https://doi.org/10.1038/s42256-024-00794-x)
 
 ### Suggested configurations
@@ -84,7 +84,7 @@ Psiformer replaces FermiNet's explicit pairwise stream with **multi-head self-at
 
 As with FermiNet and LapNet, the output features are projected into enveloped orbitals and combined via a log-sum-of-determinants. Like LapNet, Psiformer includes an electron-electron **Jastrow factor** (`wf.jastrow`) that enforces the exact cusp condition (see the paper for details).
 
-- **Precision modes (`wf.precision`)**: `standard`, `fp16_jac`, and `fp16_mixed`. In `fp16_mixed`, Psiformer additionally keeps its residual stream and LayerNorm reductions in FP32.
+- **Precision modes (`wf.precision`)**: `standard`, `fp16_jac`, and `fp16_mixed`.
 - **Paper**: [Self-Attention Ansatz for Ab-Initio Quantum Chemistry](https://openreview.net/forum?id=xveTeHVlF7j)
 
 ### Suggested configurations

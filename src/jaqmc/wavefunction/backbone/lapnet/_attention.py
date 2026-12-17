@@ -4,7 +4,6 @@
 """LapNet attention helper and its Forward Laplacian specialization."""
 
 from functools import partial
-from typing import assert_never
 
 import jax
 import numpy as np
@@ -19,10 +18,9 @@ from jaqmc.laplacian import (
     is_local1_laptuple,
 )
 from jaqmc.laplacian.precision import (
-    ContractionMode,
-    current_contraction_mode,
     scaled_einsum,
 )
+from jaqmc.wavefunction.backbone._attention import stable_dot_product_attention
 
 
 @custom_laplacian
@@ -33,14 +31,17 @@ def lapnet_sparse_attention(
 ) -> jnp.ndarray:
     """Compute LapNet attention values before the output projection.
 
+    Key centering and weighted-mean-centered softmax run in at least FP32.
+    Primal evaluation and dense fallback share an across-query value center.
+    The specialized ``Local1`` Forward Laplacian rule uses the same active-key
+    value center and quotient-free anchor-centered derivatives. A single cubic
+    value-Jacobian contraction is reused by the Jacobian and Laplacian, using
+    scaled FP16 when selected. Only the final output is cast to the input dtype.
+
     Returns:
         Attention output with shape ``(n_electrons, num_heads, heads_dim)``.
     """
-    q, k, v = (x.astype(query.dtype) for x in (query, key, value))
-    scale = jnp.sqrt(jnp.asarray(q.shape[-1], dtype=q.dtype))
-    logits = jnp.einsum("ihd,jhd->hij", q, k) / scale
-    weights = jax.nn.softmax(logits, axis=-1)
-    return jnp.einsum("hij,jhd->ihd", weights, v)
+    return stable_dot_product_attention(query, key, value, dtype=query.dtype)
 
 
 def _as_dense_laptuple(
@@ -51,13 +52,15 @@ def _as_dense_laptuple(
         dense = arg.to_dense()
         if dense.dense_jacobian.shape[0] != tracked_size:
             raise ValueError(
-                "LapNet attention value has incompatible tracked-input size."
+                "Incompatible LapNet attention tracked input sizes: "
+                f"{dense.dense_jacobian.shape[0]} vs {tracked_size}."
             )
         return dense
+    arr = jnp.asarray(arg)
     return LapTuple(
-        arg,
-        jnp.zeros((tracked_size, *arg.shape), dtype=arg.dtype),
-        jnp.zeros_like(arg),
+        arr,
+        jnp.zeros((tracked_size, *arr.shape), dtype=arr.dtype),
+        jnp.zeros_like(arr),
     )
 
 
@@ -89,160 +92,172 @@ def _supports_local1_attention(
     )
 
 
-def _attention_quotient(
-    numer_x: jnp.ndarray,
-    numer_j: jnp.ndarray,
-    numer_l: jnp.ndarray,
-    denom_x: jnp.ndarray,
-    denom_j: jnp.ndarray,
-    denom_l: jnp.ndarray,
-) -> LapTuple[jnp.ndarray]:
-    """Return attention values from dense numerator/denominator derivatives."""
-    inv_denom = 1.0 / denom_x
-    values_x = numer_x * inv_denom[..., None]
-    values_j = numer_j * inv_denom[None, ..., None] - (
-        numer_x[None, ...] * denom_j[..., None] * (inv_denom**2)[None, ..., None]
-    )
-    numer_denom_cross = jnp.sum(numer_j * denom_j[..., None], axis=0)
-    denom_grad_sq = jnp.sum(denom_j**2, axis=0)
-    values_l = (
-        numer_l * inv_denom[..., None]
-        - 2 * numer_denom_cross * (inv_denom**2)[..., None]
-        - numer_x * denom_l[..., None] * (inv_denom**2)[..., None]
-        + 2 * numer_x * denom_grad_sq[..., None] * (inv_denom**3)[..., None]
-    )
-    values_j = jax.lax.optimization_barrier(values_j)
-    values_l = jax.lax.optimization_barrier(values_l)
-    values_x = jnp.transpose(values_x, (1, 0, 2))
-    values_j = jnp.transpose(values_j, (0, 2, 1, 3))
-    values_l = jnp.transpose(values_l, (1, 0, 2))
-    return LapTuple(values_x, values_j, values_l)
-
-
 def _lapnet_sparse_attention_local1_rule(
     query: LapTuple[Local1Jacobian],
     key: LapTuple[Local1Jacobian],
     value: ArrayOrLapTuple,
 ) -> LapTuple[jnp.ndarray]:
-    """Manual LapNet attention rule that keeps ``q`` and ``k`` in Local1 form.
+    """Evaluate quotient-free centered Forward Laplacian for ``Local1`` Q, K.
+
+    Across-query active-key value centering keeps value contractions in three
+    dimensions. Quotient-free anchor-centered derivatives avoid intermediate
+    attention-weight second-derivative overflow. The Jacobian and Laplacian reuse
+    one cubic value-Jacobian contraction under the active contraction mode.
+    Primal arithmetic remains at least FP32, preserving FP64 inputs, with output
+    cast to ``query.x.dtype`` only at the boundary.
 
     Returns:
-        Dense-output ``LapTuple`` for the attention values.
+        Dense-output ``LapTuple`` with shape ``(n_electrons, num_heads, heads_dim)``.
     """
     n_electrons = query.x.shape[0]
     tracked_size = query.jacobian.input_n_particles * query.jacobian.input_coord_dim
-    mode = current_contraction_mode()
-    match mode:
-        case ContractionMode.STANDARD:
-            compute_dtype = query.x.dtype
-            primal_prec = None
-        case ContractionMode.SCALED_FP16:
-            compute_dtype = jnp.float32
-            primal_prec = jax.lax.Precision.HIGHEST
-        case _:
-            assert_never(mode)
+    compute_dtype = jnp.promote_types(query.x.dtype, jnp.float32)
 
+    primal_prec = jax.lax.Precision.HIGHEST
     primal_einsum = partial(
         jnp.einsum, precision=primal_prec, preferred_element_type=compute_dtype
     )
-    jac_einsum = partial(scaled_einsum, preferred_element_type=compute_dtype)
     primal_matmul = partial(
         jnp.matmul, precision=primal_prec, preferred_element_type=compute_dtype
+    )
+    jac_einsum = partial(
+        scaled_einsum, precision=primal_prec, preferred_element_type=compute_dtype
     )
 
     v = _as_dense_laptuple(value, tracked_size)
     coord_dim = query.jacobian.input_coord_dim
+    num_heads = query.x.shape[1]
     eye = jnp.eye(n_electrons, dtype=compute_dtype)
+    idx = jnp.arange(n_electrons)
+    zero = jnp.zeros((), dtype=compute_dtype)
 
-    # Local1 blocks store (support_slot, coord, electron, head, feature).
     q_x = query.x.astype(compute_dtype)
     k_x = key.x.astype(compute_dtype)
     q_l = query.laplacian.astype(compute_dtype)
     k_l = key.laplacian.astype(compute_dtype)
-    q_blocks = query.jacobian.blocks[0]
-    k_blocks = key.jacobian.blocks[0]
-
-    scale = jnp.sqrt(jnp.asarray(q_x.shape[-1], dtype=compute_dtype))
-    logits_x = primal_einsum("ihd,jhd->hij", q_x, k_x) / scale
-    logits_grad_i = jac_einsum("cihd,jhd->chij", q_blocks, k_x) / scale
-    logits_grad_j = jac_einsum("ihd,cjhd->chij", q_x, k_blocks) / scale
-    logits_l = (
-        primal_einsum("ihd,jhd->hij", q_l, k_x)
-        + primal_einsum("ihd,jhd->hij", q_x, k_l)
-    ) / scale
-    logits_cross = (2 * jac_einsum("cihd,cihd->chi", q_blocks, k_blocks) / scale).sum(
-        axis=0
-    )
-    logits_l = logits_l + logits_cross[:, :, None] * eye[None, :, :]
-
-    logits_trace = jnp.sum(logits_grad_i**2, axis=0) + jnp.sum(logits_grad_j**2, axis=0)
-    logits_trace = logits_trace + (
-        2
-        * primal_einsum("chij,chij->hij", logits_grad_i, logits_grad_j)
-        * eye[None, :, :]
-    )
-
-    logits_shift = logits_x - jax.lax.stop_gradient(
-        jnp.max(logits_x, axis=-1, keepdims=True)
-    )
-    weights_x = jnp.exp(logits_shift)
-    weights_grad_i = weights_x[None, ...] * logits_grad_i
-    weights_grad_j = weights_x[None, ...] * logits_grad_j
-    weights_l = weights_x * (logits_l + logits_trace)
-
-    denom_x = jnp.sum(weights_x, axis=-1)
-    denom_grad_i = jnp.sum(weights_grad_i, axis=-1)
-    denom_grad_j = jnp.transpose(weights_grad_j, (3, 0, 1, 2))
-    denom_j = (jnp.einsum("pi,chi->pchi", eye, denom_grad_i) + denom_grad_j).reshape(
-        tracked_size, *denom_x.shape
-    )
-    denom_l = jnp.sum(weights_l, axis=-1)
-
+    q_blocks = query.jacobian.blocks[0].astype(compute_dtype)
+    k_blocks = key.jacobian.blocks[0].astype(compute_dtype)
     v_x = v.x.astype(compute_dtype)
-    v_x_h_first = jnp.transpose(v_x, (1, 0, 2))
+    v_h = jnp.transpose(v_x, (1, 0, 2))
     v_l_h_first = jnp.transpose(v.laplacian.astype(compute_dtype), (1, 0, 2))
-    numer_x = primal_matmul(weights_x, v_x_h_first)
-
-    v_jac_raw = v.jacobian.reshape(n_electrons, coord_dim, *v.x.shape)
-    numer_grad_i_local = jac_einsum("chij,hjd->chid", weights_grad_i, v_x_h_first)
-    numer_grad_i = jnp.einsum("pi,chid->pchid", eye, numer_grad_i_local)
-    numer_grad_j = (
-        jnp.transpose(weights_grad_j, (3, 0, 1, 2))[..., None]
-        * v_x[:, None, :, None, :]
-    )
-    numer_grad_v = jac_einsum("hij,pcjhd->pchid", weights_x, v_jac_raw)
-    numer_j = (numer_grad_i + numer_grad_j + numer_grad_v).reshape(
-        tracked_size, *numer_x.shape
+    v_jac_raw = v.jacobian.reshape(n_electrons, coord_dim, *v.x.shape).astype(
+        compute_dtype
     )
 
-    v_diag_jacobian = v_jac_raw[
-        jnp.arange(n_electrons), :, jnp.arange(n_electrons)
-    ].astype(compute_dtype)
-    v_diag_jacobian_h_first = jnp.transpose(v_diag_jacobian, (1, 2, 0, 3))
-    numer_l_cross = (2 * jac_einsum("chij,icjhd->chid", weights_grad_i, v_jac_raw)).sum(
+    # Step 1: Center keys by their stopped mean and compute softmax weights.
+    scale = jnp.sqrt(jnp.asarray(q_x.shape[-1], dtype=compute_dtype))
+    k_c = k_x - jnp.mean(jax.lax.stop_gradient(k_x), axis=0, keepdims=True)
+    logits_x = primal_einsum("ihd,jhd->hij", q_x, k_c) / scale
+    w = jax.nn.softmax(logits_x, axis=-1)
+
+    # Step 2: Across-query active-key center and pure GEMM anchor offsets.
+    anchor = jnp.argmax(jax.lax.stop_gradient(logits_x), axis=-1)
+    is_anchor = idx[None, None, :] == anchor[:, :, None]
+    anchor_oh = jax.lax.stop_gradient(is_anchor.astype(compute_dtype))
+    not_anchor = ~is_anchor
+    w_na = jnp.where(not_anchor, w, zero)
+
+    w_stop = jax.lax.stop_gradient(w)
+    active_k = (jnp.max(w_stop, axis=-2) > 0)[..., None]
+    w_bar = jnp.mean(w_stop, axis=-2)
+    v_center = primal_einsum("hj,hjd->hd", w_bar, jax.lax.stop_gradient(v_h))[
+        :, None, :
+    ]
+    v_c = jnp.where(active_k, v_h - v_center, zero)
+    v_a_c = primal_matmul(anchor_oh, v_c)
+    s_na = jnp.sum(w_na, axis=-1, keepdims=True)
+    y_off = primal_matmul(w_na, v_c) - s_na * v_a_c
+    values_x = v_center + v_a_c + y_off
+
+    # Step 3: Local logit derivatives (a_raw for i, b_grad for j) and
+    # anchor-centered weighted-mean shifts (a_tilde, l_c).
+    a_raw = jac_einsum("cihd,jhd->chij", q_blocks, k_c) / scale
+    a_anchor = jnp.sum(anchor_oh[None, ...] * a_raw, axis=-1, keepdims=True)
+    u_a = a_raw - a_anchor
+    a_tilde = u_a - jnp.sum(w_na[None, ...] * u_a, axis=-1, keepdims=True)
+
+    b_grad = jac_einsum("ihd,cjhd->chij", q_x, k_blocks) / scale
+
+    logits_cross = (2.0 * jac_einsum("cihd,cihd->chi", q_blocks, k_blocks) / scale).sum(
         axis=0
     )
-    numer_l = (
-        primal_matmul(weights_l, v_x_h_first)
-        + primal_matmul(weights_x, v_l_h_first)
-        + numer_l_cross
-        + 2
-        * jnp.sum(
-            weights_grad_j[..., None] * v_diag_jacobian_h_first[:, :, None, :, :],
-            axis=(0, 3),
+    l_raw = (
+        primal_einsum("ihd,jhd->hij", q_l, k_c)
+        + primal_einsum("ihd,jhd->hij", q_x, k_l)
+    ) / scale + logits_cross[:, :, None] * eye[None, :, :]
+    l_a = jnp.sum(anchor_oh * l_raw, axis=-1, keepdims=True)
+    u_l = l_raw - l_a
+    l_c = u_l - jnp.sum(w_na * u_l, axis=-1, keepdims=True)
+
+    # Step 4: Pre-weighted derivative tables.
+    w_a = w[None, ...] * a_tilde
+    w_a_na = w_na[None, ...] * a_tilde  # (C, H, N, N)
+    w_b = w[None, ...] * b_grad  # (C, H, N, N)
+    w_b_pchi = jnp.transpose(w_b, (3, 0, 1, 2))  # (N_p, C, H, N_i)
+    non_anchor_f = jnp.transpose(not_anchor, (2, 0, 1)).astype(compute_dtype)
+    w_b_na_pchi = w_b_pchi * non_anchor_f[:, None, :, :]
+
+    s_wa_na = jnp.sum(w_a_na, axis=-1, keepdims=True)
+    grad_i_local = (
+        jac_einsum("chij,hjd->chid", w_a_na, v_c) - s_wa_na * v_a_c[None, ...]
+    )
+
+    # Step 5: Quotient-free Laplacian terms (Ia-Ic, Id, IIa, IIb, III).
+    r_diag_free = (
+        l_c + jnp.sum(a_tilde**2, axis=0) + (1.0 - 2.0 * w) * jnp.sum(b_grad**2, axis=0)
+    )
+    r_w = w * r_diag_free
+    r_w_na = jnp.where(not_anchor, r_w, zero)
+    s_r = jnp.sum(r_w, axis=-1, keepdims=True)
+    s_rna = jnp.sum(r_w_na, axis=-1, keepdims=True)
+    term_i_abc = primal_matmul(r_w_na, v_c) - s_rna * v_a_c - s_r * y_off
+
+    w_ii = jnp.diagonal(w, axis1=-2, axis2=-1)
+    a_ii = jnp.diagonal(a_tilde, axis1=-2, axis2=-1)
+    b_ii = jnp.diagonal(b_grad, axis1=-2, axis2=-1)
+    dv_ii = (v_c - v_a_c) - y_off
+    term_i_d = (
+        2.0
+        * w_ii[..., None]
+        * (
+            jnp.sum(a_ii * b_ii, axis=0)[..., None] * dv_ii
+            - primal_einsum("chi,chid->hid", b_ii, grad_i_local)
         )
     )
-    result = _attention_quotient(numer_x, numer_j, numer_l, denom_x, denom_j, denom_l)
-    if result.x.dtype != query.x.dtype:
-        # SCALED_FP16 accumulates in float32; cast back to the input dtype
-        # expected by the surrounding traced computation (handle_custom_laplacian
-        # replaces result.x with primal_jaxpr's output).
+
+    term_ii_a = (2.0 * jac_einsum("chij,icjhd->chid", w_a, v_jac_raw)).sum(axis=0)
+    # Reuse the single cubic value-Jacobian contraction for term IIb.
+    grad_v = jac_einsum("hij,pcjhd->pchid", w, v_jac_raw)
+    v_diag = primal_einsum("pj,pcjhd->pchd", eye, v_jac_raw)
+    term_ii_b = 2.0 * jnp.sum(
+        w_b_pchi[..., None] * (v_diag[:, :, :, None, :] - grad_v), axis=(0, 1)
+    )
+    term_iii = primal_matmul(w, v_l_h_first)
+    values_l = term_i_abc + term_i_d + term_ii_a + term_ii_b + term_iii
+
+    # Step 6: Centered values and reused grad_v form the output Jacobian.
+    v_x_c = jnp.transpose(v_c, (1, 0, 2))
+    grad_j = (
+        w_b_na_pchi[..., None]
+        * (v_x_c[:, None, :, None, :] - v_a_c[None, None, :, :, :])
+        - w_b_pchi[..., None] * y_off[None, None, :, :, :]
+    )
+    values_j = (
+        eye[:, None, None, :, None] * grad_i_local[None, ...] + grad_j + grad_v
+    ).reshape(tracked_size, num_heads, n_electrons, v_x.shape[-1])
+
+    values_j = jax.lax.optimization_barrier(values_j)
+    values_l = jax.lax.optimization_barrier(values_l)
+    values_x = jnp.transpose(values_x, (1, 0, 2))
+    values_j = jnp.transpose(values_j, (0, 2, 1, 3))
+    values_l = jnp.transpose(values_l, (1, 0, 2))
+    if values_x.dtype != query.x.dtype:
         return LapTuple(
-            result.x.astype(query.x.dtype),
-            result.jacobian.astype(query.x.dtype),
-            result.laplacian.astype(query.x.dtype),
+            values_x.astype(query.x.dtype),
+            values_j.astype(query.x.dtype),
+            values_l.astype(query.x.dtype),
         )
-    return result
+    return LapTuple(values_x, values_j, values_l)
 
 
 @lapnet_sparse_attention.def_laplacian_rule
