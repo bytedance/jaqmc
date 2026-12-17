@@ -17,7 +17,7 @@ from jax import numpy as jnp
 from upath import UPath
 
 from jaqmc.app.solid.config import SolidConfig, SolidPySCFSolverConfig
-from jaqmc.utils.atomic.gto import PBCAtomicOrbitalEvaluator
+from jaqmc.utils.atomic.gto import get_basis_for_atom
 from jaqmc.utils.atomic.pyscf import (
     occupied_orbital_masks,
     resolve_pyscf_basis,
@@ -258,8 +258,11 @@ def convert_checkpoint(
         beta_blocks.append(np.asarray(beta_coeffs_by_k[k])[:, beta_mask])
         alpha_counts.append(int(alpha_mask.sum()))
         beta_counts.append(int(beta_mask.sum()))
-    evaluator = PBCAtomicOrbitalEvaluator.from_pyscf(cell)
     atoms = pyscf.gto.format_atom(cell.atom, unit="Bohr")
+    basis = {
+        symbol: get_basis_for_atom(cell.basis, symbol)
+        for symbol in dict.fromkeys(atom[0] for atom in atoms)
+    }
     reference = GaussianSolidReference(
         symbols=tuple(atom[0] for atom in atoms),
         atom_coords=np.asarray([atom[1] for atom in atoms]),
@@ -269,8 +272,7 @@ def convert_checkpoint(
         beta_counts=np.asarray(beta_counts),
         alpha_coeffs=np.concatenate(alpha_blocks, axis=1),
         beta_coeffs=np.concatenate(beta_blocks, axis=1),
-        basis=evaluator.eval_aos.basis_dict,
-        image_translation_vectors=np.asarray(evaluator.image_translation_vectors),
+        basis=basis,
     )
     reference.save(output_path)
     return reference

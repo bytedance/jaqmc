@@ -13,7 +13,6 @@ import numpy as np
 from jax import numpy as jnp
 from upath import UPath
 
-from jaqmc.geometry.pbc import wrap_positions
 from jaqmc.utils.atomic.gto import PBCAtomicOrbitalEvaluator
 from jaqmc.utils.linalg import slogdet_blocks
 
@@ -204,7 +203,6 @@ class SolidReference(ABC):
                     return GaussianSolidReference(
                         **common,
                         basis=metadata["basis"],
-                        image_translation_vectors=data["image_translation_vectors"],
                     )
                 if kind == PlaneWaveSolidReference._kind:
                     return PlaneWaveSolidReference(
@@ -228,7 +226,6 @@ class GaussianSolidReference(SolidReference):
     """Occupied Bloch orbitals in a periodic Gaussian atomic-orbital basis."""
 
     basis: dict[str, Any]
-    image_translation_vectors: np.ndarray
 
     evaluator: PBCAtomicOrbitalEvaluator = field(init=False, repr=False, compare=False)
     _kind: ClassVar[str] = "gaussian"
@@ -237,17 +234,13 @@ class GaussianSolidReference(SolidReference):
         super().__post_init__()
         if not isinstance(self.basis, dict):
             raise ValueError("Gaussian solid references require a Gaussian AO basis.")
-        if self.image_translation_vectors.ndim != 2 or (
-            self.image_translation_vectors.shape[1] != 3
-        ):
-            raise ValueError("Gaussian lattice images must have shape (nimages, 3).")
         object.__setattr__(
             self,
             "evaluator",
             PBCAtomicOrbitalEvaluator(
                 list(zip(self.symbols, self.atom_coords.tolist(), strict=True)),
                 self.basis,
-                jnp.asarray(self.image_translation_vectors),
+                self.lattice,
             ),
         )
 
@@ -270,11 +263,7 @@ class GaussianSolidReference(SolidReference):
     def _eval_channel_orbitals(
         self, positions: jnp.ndarray
     ) -> tuple[jnp.ndarray, jnp.ndarray]:
-        wrapped = wrap_positions(positions, jnp.asarray(self.lattice))
-        displacement = positions - wrapped
-        aos = self.evaluator(wrapped, jnp.asarray(self.kpoints))
-        phases = jnp.exp(1j * jnp.einsum("ki,ni->kn", self.kpoints, displacement))
-        basis_values = aos * phases[..., None]
+        basis_values = self.evaluator(positions, jnp.asarray(self.kpoints))
         return (
             self._eval_mos(basis_values, self.alpha_coeffs, self.alpha_counts),
             self._eval_mos(basis_values, self.beta_coeffs, self.beta_counts),
