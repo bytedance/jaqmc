@@ -16,7 +16,7 @@ from jaqmc.utils.wiring import runtime_dep
 from jaqmc.wavefunction import Wavefunction, WavefunctionLike
 from jaqmc.wavefunction.backbone.ferminet import FermiLayers
 from jaqmc.wavefunction.input.atomic import SolidFeatures
-from jaqmc.wavefunction.output.envelope import Envelope, EnvelopeType
+from jaqmc.wavefunction.output.envelope import Envelope, EnvelopeInitFn, EnvelopeType
 from jaqmc.wavefunction.output.logdet import ComplexLogDetOutput, LogDet
 from jaqmc.wavefunction.output.orbital import OrbitalProjection
 
@@ -77,6 +77,8 @@ class SolidWavefunction(Wavefunction[SolidData, ComplexLogDetOutput]):
             ``[0, 1]`` for orbital projection initialization. ``1.0``
             (default) uses independent weights per determinant; set e.g.
             ``1e-3`` when training without pretraining.
+        auto_envelope_init: Optional envelope initializer callback wired by
+            training workflows (runtime dep; ``None`` uses uniform ones).
         full_det: Whether to use full determinants (default: True).
     """
 
@@ -93,6 +95,7 @@ class SolidWavefunction(Wavefunction[SolidData, ComplexLogDetOutput]):
     sym_type: SymmetryType = SymmetryType.minimal
     orbitals_spin_split: bool = True
     det_init_spread: float = 1.0
+    auto_envelope_init: EnvelopeInitFn | None = runtime_dep(default=None)
     full_det: bool = True
 
     def setup(self) -> None:
@@ -130,11 +133,20 @@ class SolidWavefunction(Wavefunction[SolidData, ComplexLogDetOutput]):
             det_init_spread=self.det_init_spread,
         )
 
+        envelope_init = (
+            None
+            if (
+                self.distance_type == DistanceType.tri
+                and self.envelope_type == EnvelopeType.diagonal
+            )
+            else self.auto_envelope_init
+        )
         self.envelope_layer = Envelope(
             envelope_type=self.envelope_type,
             ndets=self.ndets,
             nspins=self.nspins,
             orbitals_spin_split=self.orbitals_spin_split,
+            envelope_init=envelope_init,
         )
 
         self.logdet_layer = LogDet(

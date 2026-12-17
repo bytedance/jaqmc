@@ -684,3 +684,26 @@ def test_wavefunction_initial_determinants_are_balanced(wf_cls, wf_kwargs):
     out = wf.evaluate(params, data)
     probs = jax.nn.softmax(out["abs_logdets"])
     np.testing.assert_allclose(probs, jnp.full((8,), 1.0 / 8.0), atol=1e-2)
+
+
+@pytest.mark.parametrize(
+    ("wf_cls", "wf_kwargs"),
+    [
+        (FermiNetWavefunction, TINY_FERMINET_KWARGS),
+        (LapNetWavefunction, TINY_LAPNET_KWARGS),
+        (PsiformerWavefunction, TINY_PSIFORMER_KWARGS),
+    ],
+    ids=["ferminet", "lapnet", "psiformer"],
+)
+def test_standalone_molecule_wavefunction_defaults_to_ones_envelope_init(
+    wf_cls, wf_kwargs
+):
+    """Standalone molecule wavefunctions default auto_envelope_init to uniform ones."""
+    nspins = (2, 2)
+    data = make_test_data(nspins)
+    wf = wf_cls(nspins=nspins, **wf_kwargs)
+    params = cast(dict[str, Any], wf.init_params(data, TEST_KEY))
+    np.testing.assert_allclose(
+        params["params"]["envelope_layer"]["_env_up"]["sigma"], 1.0
+    )
+    assert jnp.isfinite(wf.logpsi(params, data))

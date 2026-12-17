@@ -78,7 +78,9 @@ For choosing and tuning built-in architectures, see <project:../guide/wavefuncti
 .. autoclass:: jaqmc.wavefunction.backbone.psiformer.LayerNormMode
 ```
 
-## Orbital projection and envelope
+## Output layers
+
+### Orbital projection
 
 ```{eval-rst}
 .. autoclass:: jaqmc.wavefunction.output.orbital.OrbitalProjection
@@ -86,9 +88,24 @@ For choosing and tuning built-in architectures, see <project:../guide/wavefuncti
 .. autoclass:: jaqmc.wavefunction.output.orbital.SplitChannelDense
    :members:
 .. autofunction:: jaqmc.wavefunction.output.orbital.approx_equal_det_init
+```
+
+### Envelope
+
+```{eval-rst}
 .. autoclass:: jaqmc.wavefunction.output.envelope.Envelope
    :members:
+   :special-members: __call__
+   :exclude-members: setup
 .. autoclass:: jaqmc.wavefunction.output.envelope.EnvelopeType
+.. autoclass:: jaqmc.wavefunction.output.envelope.EnvelopeInit
+.. autotype:: jaqmc.wavefunction.output.envelope.EnvelopeChannel
+.. autotype:: jaqmc.wavefunction.output.envelope.EnvelopeInitFn
+```
+
+### Log-determinant
+
+```{eval-rst}
 .. autoclass:: jaqmc.wavefunction.output.logdet.LogDet
    :members:
 ```

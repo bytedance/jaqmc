@@ -14,7 +14,7 @@ from jaqmc.laplacian.precision import ContractionMode, jacobian_contraction_scop
 from jaqmc.utils.wiring import runtime_dep
 from jaqmc.wavefunction.backbone.ferminet import FermiLayers
 from jaqmc.wavefunction.input.atomic import MoleculeFeatures
-from jaqmc.wavefunction.output.envelope import Envelope, EnvelopeType
+from jaqmc.wavefunction.output.envelope import Envelope, EnvelopeInitFn, EnvelopeType
 from jaqmc.wavefunction.output.logdet import LogDet, RealLogDetOutput
 from jaqmc.wavefunction.output.orbital import OrbitalProjection
 
@@ -50,6 +50,8 @@ class FermiNetWavefunction(MoleculeWavefunctionModule):
             ``[0, 1]`` for orbital projection initialization. ``1.0``
             (default) uses independent weights per determinant; set e.g.
             ``1e-3`` when training without pretraining.
+        auto_envelope_init: Optional envelope initializer callback wired by
+            training workflows (runtime dep; ``None`` uses uniform ones).
         full_det: Whether to use full determinants (must be ``True``).
     """
 
@@ -62,6 +64,7 @@ class FermiNetWavefunction(MoleculeWavefunctionModule):
     envelope: EnvelopeType = EnvelopeType.abs_isotropic
     orbitals_spin_split: bool = True
     det_init_spread: float = 1.0
+    auto_envelope_init: EnvelopeInitFn | None = runtime_dep(default=None)
     # FermiNet always uses full determinant
     full_det: bool = True
 
@@ -97,6 +100,7 @@ class FermiNetWavefunction(MoleculeWavefunctionModule):
             ndets=self.ndets,
             nspins=self.nspins,
             orbitals_spin_split=self.orbitals_spin_split,
+            envelope_init=self.auto_envelope_init,
         )
         self.logdet_layer = LogDet(
             dtype=None if self.precision == "standard" else jnp.float32

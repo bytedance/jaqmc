@@ -186,7 +186,9 @@ class MyWavefunction(MoleculeWavefunctionModule):
         return self.logdet(self.get_orbitals(data))
 ```
 
-`runtime_dep()` marks fields whose values come from the workflow rather than from user config. Here `nspins` is determined by the molecular system, so the workflow sets it at startup. See [Making it YAML-configurable](#making-it-yaml-configurable) for more.
+`runtime_dep()` marks fields whose values come from the workflow rather than from user config. Here `nspins` is determined by the molecular system, so the workflow sets it at startup. See [Making it YAML-configurable](#making-it-yaml-configurable) for how `runtime_dep()` interacts with YAML and CLI configuration.
+
+Wavefunctions that use {class}`~jaqmc.wavefunction.output.envelope.Envelope` can also declare an optional `auto_envelope_init: EnvelopeInitFn | None = runtime_dep(default=None)` field ({py:type}`~jaqmc.wavefunction.output.envelope.EnvelopeInitFn`) and forward it as `envelope_init=self.auto_envelope_init`. Molecule and solid training workflows wire physics-informed initialization automatically, while unwired runs (such as evaluation or standalone instantiation) keep uniform initialization.
 
 ## Extraction Methods
 
