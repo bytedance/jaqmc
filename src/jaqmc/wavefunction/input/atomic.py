@@ -56,13 +56,14 @@ class MoleculeFeatures(nn.Module):
         ae_vec, r_ae = obc.pair_displacements_between(electrons, atoms)
 
         if self.rescale:
-            log_r_ae = jnp.log(1 + r_ae)[..., None]
+            log_r_ae = jnp.log1p(r_ae)[..., None]
             ae_features = jnp.concatenate(
-                (log_r_ae, ae_vec * log_r_ae / r_ae[..., None]), axis=2
+                (log_r_ae, ae_vec * (log_r_ae / r_ae[..., None])), axis=2
             )
-            log_r_ee = jnp.log(1 + r_ee)[..., None]
+            log_r_ee = jnp.log1p(r_ee)[..., None]
+            r_ee_safe = r_ee + jnp.eye(r_ee.shape[0], dtype=r_ee.dtype)
             ee_features = jnp.concatenate(
-                (log_r_ee, ee_vec * log_r_ee / r_ee[..., None]), axis=2
+                (log_r_ee, ee_vec * (log_r_ee / r_ee_safe[..., None])), axis=2
             )
         else:
             ae_features = jnp.concatenate((r_ae[..., None], ae_vec), axis=2)
