@@ -212,9 +212,14 @@ class LossGrad[DataT: Data](Estimator[DataT]):
             # walkers and clipped outlier walkers.
             keep = clipped == total_dloss
             n_valid = parallel_jax.psum(jnp.sum(valid))
-            mean_clipped = parallel_jax.pnanmean(clipped)
+            # Two-pass centering: shifting by the initial mean cancels large
+            # constant offsets (e.g. heavy-atom total energies) before
+            # computing the residual mean, avoiding float32 ULP bias in
+            # dloss_dlogpsi that would otherwise leak into E[grad log psi].
+            shifted = clipped - parallel_jax.pnanmean(clipped)
+            centered = shifted - parallel_jax.pnanmean(shifted)
             dloss_dlogpsi: jnp.ndarray | None = jnp.where(
-                valid, 2.0 * (clipped - mean_clipped) / n_valid, 0.0
+                valid, 2.0 * centered / n_valid, 0.0
             )
         else:
             valid = keep = ~jnp.isnan(reduce(jnp.add, losses.values()))
