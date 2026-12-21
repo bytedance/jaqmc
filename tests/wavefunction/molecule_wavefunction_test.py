@@ -23,7 +23,9 @@ from jaqmc.app.molecule.wavefunction.psiformer import (
 )
 from jaqmc.app.molecule.wavefunction.psiformer import PsiformerWavefunction
 from jaqmc.app.molecule.workflow import MoleculeTrainWorkflow
+from jaqmc.laplacian import forward_laplacian, make_laplacian_input
 from jaqmc.wavefunction.backbone.lapnet import lapnet_sparse_attention
+from jaqmc.wavefunction.input.atomic import MoleculeFeatures
 from jaqmc.wavefunction.output.envelope import EnvelopeType
 from tests.utils.reference_fixtures import write_molecule_pyscf_reference
 
@@ -319,6 +321,23 @@ class TestGradientFlow:
             manual = jnp.einsum("hij,jhd->ihd", weights, value)
 
             np.testing.assert_allclose(actual, manual, rtol=1e-3, atol=1e-3)
+
+    def test_rescaled_molecule_features_near_origin(self):
+        """Rescaled features avoid r->0 Laplacian cancellation and r_ee=0 NaNs."""
+        r = jnp.array([1e-2, 1e-3, 1e-4], dtype=jnp.float32)
+        electrons = jnp.stack([r, -2.0 * r, 0.5 * r], axis=-1) / jnp.sqrt(5.25)
+        atoms = jnp.zeros((1, 3), dtype=jnp.float32)
+        out = jax.jit(
+            forward_laplacian(lambda e: MoleculeFeatures(rescale=True)(e, atoms))
+        )(make_laplacian_input(electrons, sparse_axis=0))
+        # Analytical 3D Laplacian of x * log(1+r)/r at small r: (-2/r + 10/3 - 9r/2) * x
+        expected_vec_lap = (
+            -2.0 / r[:, None] + 10.0 / 3.0 - 4.5 * r[:, None]
+        ) * electrons
+        np.testing.assert_allclose(
+            out["ae_features"].laplacian[:, 1:], expected_vec_lap, rtol=2e-3
+        )
+        assert jnp.all(jnp.isfinite(out["ee_features"].laplacian))
 
 
 # H2 at a 2 bohr bond length has an exact ground-state energy near -1.14 Ha.
