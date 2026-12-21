@@ -71,6 +71,10 @@ class PsiformerWavefunction(MoleculeWavefunctionModule):
         rescale: If True, use log-scaled input features (log(1+r)) instead of
             linear features. Log-scaling provides better numerical stability
             for large distances.
+        det_init_spread: Relative per-determinant weight variation in
+            ``[0, 1]`` for orbital projection initialization. ``1.0``
+            (default) uses independent weights per determinant; set e.g.
+            ``1e-3`` when training without pretraining.
         full_det: Whether to use full determinants (must be ``True``).
     """
 
@@ -90,6 +94,7 @@ class PsiformerWavefunction(MoleculeWavefunctionModule):
     bias_orbitals: bool = False
     rescale: bool = True
     jastrow_alpha_init: float = 1.0
+    det_init_spread: float = 1.0
     # Psiformer always uses full determinant
     full_det: bool = True
 
@@ -120,6 +125,7 @@ class PsiformerWavefunction(MoleculeWavefunctionModule):
             orbitals_spin_split=self.orbitals_spin_split,
             use_bias=self.bias_orbitals,
             dtype=dtype,
+            det_init_spread=self.det_init_spread,
         )
         self.envelope_layer = Envelope(
             envelope_type=self.envelope,

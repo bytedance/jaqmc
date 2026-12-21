@@ -158,10 +158,7 @@ def test_spherical_angular_momentum_penalty_emissions(monkeypatch):
                 d,
                 EstimatorStats(
                     local={
-                        f"aux:loss:{weight_key}": s[f"aux:loss:{weight_key}"],
-                        f"aux:dloss_dlogpsi:{weight_key}": s[
-                            f"aux:dloss_dlogpsi:{weight_key}"
-                        ],
+                        f"aux:loss_term:{weight_key}": s[f"aux:loss_term:{weight_key}"]
                     }
                 ),
                 None,
@@ -177,7 +174,7 @@ def test_spherical_angular_momentum_penalty_emissions(monkeypatch):
         assert jnp.iscomplexobj(local_c)
         assert jnp.isrealobj(reduced[key])
         np.testing.assert_allclose(
-            jnp.mean(stats[f"aux:loss:{key}"]), w * jnp.mean(local_c.real)
+            jnp.mean(stats[f"aux:loss_term:{key}"].loss), w * jnp.mean(local_c.real)
         )
 
         term_reduced = per_key_reduced[key]

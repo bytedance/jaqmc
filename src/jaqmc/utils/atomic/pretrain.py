@@ -12,6 +12,7 @@ from jax import numpy as jnp
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import BatchedData, Data
 from jaqmc.estimator.base import Estimator, EstimatorStats
+from jaqmc.estimator.loss_grad import direct_loss_term
 from jaqmc.utils import parallel_jax
 from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.wiring import runtime_dep, wire
@@ -96,10 +97,7 @@ class PretrainLossEstimator(Estimator):
         loss, grads = jax.value_and_grad(batch_loss)(parallel_jax.pvary(params))
         loss, grads = parallel_jax.pmean((loss, grads))
         return EstimatorStats(
-            step_reduced={
-                "aux:loss:pretrain": loss,
-                "aux:direct_grad:pretrain": grads,
-            }
+            step_reduced=direct_loss_term("pretrain", loss, grads)
         ), state
 
 

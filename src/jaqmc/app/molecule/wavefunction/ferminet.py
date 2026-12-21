@@ -46,6 +46,10 @@ class FermiNetWavefunction(MoleculeWavefunctionModule):
         orbitals_spin_split: If True, use separate orbital layer and envelope
             parameters for each spin channel. Only effective when both spin
             channels are occupied.
+        det_init_spread: Relative per-determinant weight variation in
+            ``[0, 1]`` for orbital projection initialization. ``1.0``
+            (default) uses independent weights per determinant; set e.g.
+            ``1e-3`` when training without pretraining.
         full_det: Whether to use full determinants (must be ``True``).
     """
 
@@ -57,6 +61,7 @@ class FermiNetWavefunction(MoleculeWavefunctionModule):
     use_last_layer: bool = False
     envelope: EnvelopeType = EnvelopeType.abs_isotropic
     orbitals_spin_split: bool = True
+    det_init_spread: float = 1.0
     # FermiNet always uses full determinant
     full_det: bool = True
 
@@ -85,6 +90,7 @@ class FermiNetWavefunction(MoleculeWavefunctionModule):
             orbitals_spin_split=self.orbitals_spin_split,
             use_bias=False,
             dtype=dtype,
+            det_init_spread=self.det_init_spread,
         )
         self.envelope_layer = Envelope(
             envelope_type=self.envelope,

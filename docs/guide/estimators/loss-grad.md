@@ -1,6 +1,6 @@
 # Loss and gradient
 
-During VMC training, {class}`~jaqmc.estimator.loss_grad.LossGrad` computes parameter gradients for VMC optimization by combining weighted terms contributed via {func}`~jaqmc.estimator.loss_grad.loss_term` by gradient-enabled estimators ({class}`~jaqmc.estimator.total_energy.TotalEnergy`, {class}`~jaqmc.estimator.overlap.Overlap`, {class}`~jaqmc.estimator.spin.SpinSquared`, and {class}`~jaqmc.estimator.angular_momentum.SphericalAngularMomentum`).
+During VMC training, {class}`~jaqmc.estimator.loss_grad.LossGrad` computes parameter gradients for VMC optimization by combining weighted terms contributed via {func}`~jaqmc.estimator.loss_grad.loss_term` and {func}`~jaqmc.estimator.loss_grad.direct_loss_term` by gradient-enabled estimators ({class}`~jaqmc.estimator.total_energy.TotalEnergy`, {class}`~jaqmc.estimator.det_balance.DeterminantBalance`, {class}`~jaqmc.estimator.overlap.Overlap`, {class}`~jaqmc.estimator.spin.SpinSquared`, and {class}`~jaqmc.estimator.angular_momentum.SphericalAngularMomentum`).
 
 ## VMC energy gradient
 
@@ -43,7 +43,7 @@ $$
 
 For $\theta$-independent Hermitian operators (`TotalEnergy`, `Overlap`, and `SphericalAngularMomentum`), the explicit operator derivative $\langle \nabla_\theta \hat{\mathcal{O}} \rangle$ vanishes. An estimator can also differentiate the local observable $\mathcal{O}_L$ directly with respect to both $|\psi_\theta|^2$ and $\theta$, as used by {class}`~jaqmc.estimator.spin.SpinSquared` (see <project:spin.md> and {mod}`jaqmc.estimator.loss_grad`).
 
-During training, {class}`~jaqmc.estimator.loss_grad.LossGrad` sums all active weighted local observables $w\, f'(\langle \operatorname{Re}\mathcal{O}_L \rangle)\, \mathcal{O}_L$ into a single effective local Hamiltonian $H_{\text{eff},L}$ while keeping `total_energy` as the unpenalized variational energy. Per-walker direct parameter gradients are averaged over the walkers that pass the outlier filter below (zeroing clipped or NaN walkers) and added to the covariance gradient, while already-reduced direct gradients from {class}`~jaqmc.estimator.EstimatorStats` (`step_reduced`, as used by pretraining) are added directly.
+During training, {class}`~jaqmc.estimator.loss_grad.LossGrad` sums all active weighted local observables $w\, f'(\langle \operatorname{Re}\mathcal{O}_L \rangle)\, \mathcal{O}_L$ into a single effective local Hamiltonian $H_{\text{eff},L}$ while keeping `total_energy` as the unpenalized variational energy. Per-walker direct parameter gradients are averaged over the walkers that pass the outlier filter below (zeroing clipped or NaN walkers) and added to the covariance gradient, while already-reduced direct gradients from {class}`~jaqmc.estimator.EstimatorStats` (`step_reduced`, as used by pretraining and {class}`~jaqmc.estimator.det_balance.DeterminantBalance`) are added directly. Direct-gradient-only objectives that differentiate at fixed walker positions use {func}`~jaqmc.estimator.loss_grad.direct_loss_term`, which also selects how {class}`~jaqmc.optimizer.sr.SROptimizer` preconditions them (`sr_mode="fisher"` for physical objectives or `sr_mode="null_space"` for internal parameterization regularizers such as {class}`~jaqmc.estimator.det_balance.DeterminantBalance`).
 
 ## Outlier clipping
 
@@ -68,7 +68,7 @@ For mixed-precision runs, `LossGrad` inherits `wf.precision` by default and can 
 
 ## See also
 
-- Penalty estimators: <project:overlap.md>, <project:spin.md>, [Angular momentum penalties](../../systems/hall/index.md#angular-momentum-penalties)
+- Penalty estimators: <project:det-balance.md>, <project:overlap.md>, <project:spin.md>, [Angular momentum penalties](../../systems/hall/index.md#angular-momentum-penalties)
 - Custom penalties: [Add a Penalty Loss Term](#custom-penalty-loss)
 - Configuration: Gradient configuration references under <project:../../systems/index.md>
-- API: {func}`~jaqmc.estimator.loss_grad.loss_term`, {class}`~jaqmc.estimator.loss_grad.LossGrad`, {class}`~jaqmc.estimator.total_energy.TotalEnergy`
+- API: {func}`~jaqmc.estimator.loss_grad.loss_term`, {func}`~jaqmc.estimator.loss_grad.direct_loss_term`, {class}`~jaqmc.estimator.loss_grad.LossGrad`, {class}`~jaqmc.estimator.total_energy.TotalEnergy`

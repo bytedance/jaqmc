@@ -321,6 +321,32 @@ spin_penalty = Citation(
     """,
 )
 
+orbformer = Citation(
+    key="foster_orbformer_2026",
+    title=(
+        "An ab initio foundation model of wavefunctions that accurately "
+        "describes chemical bond breaking"
+    ),
+    bibtex=r"""
+        @article{foster_orbformer_2026,
+          title = {An Ab Initio Foundation Model of Wavefunctions That
+            Accurately Describes Chemical Bond Breaking},
+          author = {Foster, Adam and Sch{\"a}tzle, Zeno and Szab{\'o}, P. Bern{\'a}t
+            and Cheng, Lixue and K{\"o}hler, Jonas and Cassella, Gino and
+            Gao, Nicholas and Li, Jiawei and No{\'e}, Frank and Hermann, Jan},
+          year = 2026,
+          month = aug,
+          journal = {Nature Communications},
+          volume = {17},
+          number = {1},
+          pages = {9976},
+          publisher = {Nature Publishing Group},
+          issn = {2041-1723},
+          doi = {10.1038/s41467-026-76604-2},
+        }
+    """,
+)
+
 deepsolid = Citation(
     key="li_deepsolid_2022",
     title="Ab initio calculation of real solids via neural network ansatz",

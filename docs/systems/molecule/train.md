@@ -121,7 +121,10 @@ reference: ./runs/water/hf/reference.npz
 ```
 
 Setting `pretrain.run.iterations=0` disables pretraining and reference
-resolution, even when `reference` is set.
+resolution, even when `reference` is set. When training a multi-determinant
+wavefunction without pretraining, set `wf.det_init_spread=1e-3` alongside the
+default `estimators.det_balance` penalty to prevent determinant collapse (see
+<project:../../guide/estimators/det-balance.md>).
 
 ---
 

@@ -330,6 +330,7 @@ def scale_by_fisher_inverse(  # ruff: ignore[complex-structure]
         params,
         data,
         dloss_dlogpsi: Array | None = None,
+        momentum_grads: optax.Updates | None = None,
         **extra_args,
     ):
         """Apply robust Fisher preconditioning.
@@ -345,6 +346,10 @@ def scale_by_fisher_inverse(  # ruff: ignore[complex-structure]
                 their covariance gradient ``Re(conj(dloss_dlogpsi) @ score)``
                 is accumulated into ``grads`` using the uncentered score
                 matrix.
+            momentum_grads: Optional parameter-gradient pytree injected into
+                the momentum vector ``p`` scaled by the diagonal metric
+                ``M^{-1}``, so it is projected by ``I - M^{-1} O^T F_M^{-1} O``
+                rather than amplified through the Fisher inverse.
             **extra_args: Ignored extra keyword arguments.
 
         Returns:
@@ -425,11 +430,6 @@ def scale_by_fisher_inverse(  # ruff: ignore[complex-structure]
         score -= mean_score
         score /= n_batch**0.5
 
-        # Momentum term p = mu * delta_{k-1}.
-        mu = get_mu(count)
-        momentum = mu * prev_delta if spring_mu is not None else 0.0
-        momentum_active = get_idx(momentum, active_idx)
-
         beta = get_beta(count)
         # Update acc_var first for 'var' mode before calculating scale
         if march_beta is not None and march_mode == "var":
@@ -444,6 +444,15 @@ def scale_by_fisher_inverse(  # ruff: ignore[complex-structure]
         scale = jax.lax.rsqrt(acc_var + eps) if march_beta is not None else 1.0
         scale_active = get_idx(scale, active_idx)
 
+        # Momentum term p = mu * delta_{k-1} + M^{-1} g_momentum.
+        mu = get_mu(count)
+        momentum = mu * prev_delta if spring_mu is not None else 0.0
+        if momentum_grads is not None:
+            mom_flat, _ = ravel_pytree(momentum_grads)
+            momentum = momentum + scale * mom_flat
+        has_momentum = spring_mu is not None or momentum_grads is not None
+        momentum_active = get_idx(momentum, active_idx)
+
         # Complex SR: concat real/imag scores along batch dim
         if jnp.iscomplexobj(score):
             score = jnp.concatenate([score.real, score.imag], axis=0)
@@ -456,7 +465,7 @@ def scale_by_fisher_inverse(  # ruff: ignore[complex-structure]
         )  # shape: [n_batch]
         u_p = (
             paxis.all_gather(score @ momentum_active, tiled=True)
-            if spring_mu is not None
+            if has_momentum
             else 0.0
         )
 

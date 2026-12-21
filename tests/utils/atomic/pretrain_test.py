@@ -127,11 +127,10 @@ class TestPretrainOrbitalShape:
         )
 
         assert out.local == {}
-        assert jnp.isfinite(out.step_reduced["aux:loss:pretrain"])
-        assert out.step_reduced["aux:loss:pretrain"] > 0, (
-            "Random params should not match reference orbitals"
-        )
-        grads = out.step_reduced["aux:direct_grad:pretrain"]
+        term = out.step_reduced["aux:loss_term:pretrain"]
+        assert jnp.isfinite(term.loss)
+        assert term.loss > 0, "Random params should not match reference orbitals"
+        grads = term.direct_grad
         assert jax.tree.map(jnp.shape, grads) == jax.tree.map(jnp.shape, params)
         assert all(bool(jnp.all(jnp.isfinite(g))) for g in jax.tree.leaves(grads))
 
@@ -159,7 +158,8 @@ def test_pretrain_loss_uses_spin_block_diagonal_target():
     out, _ = estimator.evaluate_batch({}, batched, EstimatorStats(), None, TEST_KEY)
 
     np.testing.assert_allclose(
-        out.step_reduced["aux:loss:pretrain"], (10**2 + 20**2 + 30**2 + 40**2) / 9
+        out.step_reduced["aux:loss_term:pretrain"].loss,
+        (10**2 + 20**2 + 30**2 + 40**2) / 9,
     )
 
 
@@ -182,4 +182,4 @@ def test_pretrain_loss_handles_an_empty_spin_block():
     )
     out, _ = estimator.evaluate_batch({}, batched, EstimatorStats(), None, TEST_KEY)
 
-    np.testing.assert_allclose(out.step_reduced["aux:loss:pretrain"], 1.0)
+    np.testing.assert_allclose(out.step_reduced["aux:loss_term:pretrain"].loss, 1.0)

@@ -409,6 +409,48 @@ class TestMHPO:
         assert leaves
         assert all(jnp.all(jnp.isfinite(leaf)) for leaf in leaves)
 
+    @pytest.mark.parametrize("orbital_readout", ["direct", "factorized"])
+    @pytest.mark.parametrize(
+        "dressing",
+        [
+            DressingConfig(degree=0),
+            DressingConfig(
+                type="full", degree=2, conditioning="backbone", random_init=True
+            ),
+            DressingConfig(
+                type="full", degree=2, conditioning="constant", random_init=True
+            ),
+        ],
+        ids=["no-dressing", "random-backbone-dressing", "random-constant-dressing"],
+    )
+    def test_multi_determinant_initial_determinants_are_balanced(
+        self, orbital_readout, dressing
+    ):
+        ndets = 6
+        wf = MHPO(
+            ndets=ndets,
+            backbone="psiformer",
+            num_heads=2,
+            heads_dim=8,
+            num_layers=1,
+            orbital_readout=orbital_readout,
+            dressing=dressing,
+            det_init_spread=1e-3,
+        )
+        wire(
+            wf,
+            nspins=(2, 1),
+            flux=6,
+            interaction_strength=1.0,
+            radius=float(jnp.sqrt(3.0)),
+        )
+        params, electrons = _init(wf, 3)
+        out = wf.evaluate(params, HallData(electrons=electrons))
+        assert out["abs_logdets"].shape == (ndets,)
+        probs = jax.nn.softmax(out["abs_logdets"])
+        np.testing.assert_allclose(probs, jnp.full((ndets,), 1.0 / ndets), atol=1e-2)
+        assert not jnp.allclose(out["abs_logdets"][0], out["abs_logdets"][1])
+
 
 @pytest.fixture
 def pair_factor_fallbacks(monkeypatch):

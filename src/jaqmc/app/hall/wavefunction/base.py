@@ -12,7 +12,8 @@ from jaqmc.app.hall.data import HallData
 from jaqmc.array_types import Params
 from jaqmc.geometry.sphere import spinor_coordinates_from_angles
 from jaqmc.utils.wiring import runtime_dep
-from jaqmc.wavefunction.base import ComplexWFOutput, Wavefunction
+from jaqmc.wavefunction.base import Wavefunction
+from jaqmc.wavefunction.output.logdet import ComplexLogDetOutput
 
 __all__ = ["HallWavefunction", "lll_monopole_harmonics"]
 
@@ -29,10 +30,10 @@ def lll_monopole_harmonics(u: jnp.ndarray, v: jnp.ndarray, Q: float) -> jnp.ndar
     return jnp.stack([(u**a) * (v ** (n_orb - 1 - a)) for a in range(n_orb)], axis=-1)
 
 
-class HallWavefunction(Wavefunction[HallData, ComplexWFOutput], ABC):
+class HallWavefunction(Wavefunction[HallData, ComplexLogDetOutput], ABC):
     """Hall-sphere wavefunction evaluated from a monopole spinor.
 
-    Subclasses implement :meth:`_logpsi_from_spinor`. ``__call__`` converts
+    Subclasses implement :meth:`_evaluate_from_spinor`. ``__call__`` converts
     sampled ``(theta, phi)`` to ``(u, v)``.
 
     Args:
@@ -47,13 +48,23 @@ class HallWavefunction(Wavefunction[HallData, ComplexWFOutput], ABC):
     interaction_strength: float = runtime_dep()
     radius: float = runtime_dep()
 
-    def __call__(self, data: HallData) -> ComplexWFOutput:
+    def __call__(self, data: HallData) -> ComplexLogDetOutput:
         u, v = spinor_coordinates_from_angles(data.electrons)
-        return ComplexWFOutput(logpsi=self._logpsi_from_spinor(u, v))
+        return self._evaluate_from_spinor(u, v)
 
     @abstractmethod
+    def _evaluate_from_spinor(
+        self, u: jnp.ndarray, v: jnp.ndarray
+    ) -> ComplexLogDetOutput:
+        """Evaluate structured log-determinant output from a monopole spinor."""
+
     def _logpsi_from_spinor(self, u: jnp.ndarray, v: jnp.ndarray) -> jnp.ndarray:
-        """Evaluate log psi from a monopole spinor."""
+        """Evaluate log psi from a monopole spinor.
+
+        Returns:
+            Complex log wavefunction value.
+        """
+        return self._evaluate_from_spinor(u, v)["logpsi"]
 
     @nn.nowrap
     def logpsi_from_spinor(

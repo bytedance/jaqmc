@@ -13,6 +13,7 @@ from upath import UPath
 
 from jaqmc.estimator import EstimatorCollection, HideLoss, WithToggles
 from jaqmc.estimator.density import CartesianAxis, CartesianDensity
+from jaqmc.estimator.det_balance import DeterminantBalance
 from jaqmc.estimator.ecp import ECPEnergy
 from jaqmc.estimator.kinetic import EuclideanKinetic
 from jaqmc.estimator.overlap import Overlap, ReferenceState
@@ -85,6 +86,7 @@ class MoleculeEstimators(EstimatorCollection):
 
     Args:
         energy: Energy component estimators.
+        det_balance: Determinant balancing estimator and regularization penalty.
         spin: Total spin-squared (:math:`S^2`) estimator.
         overlap: Wavefunction overlap estimator.
         density: 3-D Cartesian electron density histogram. Axes with
@@ -93,6 +95,7 @@ class MoleculeEstimators(EstimatorCollection):
     """
 
     energy: MoleculeEnergyEstimators = field(default_factory=MoleculeEnergyEstimators)
+    det_balance: DeterminantBalance = field(default_factory=DeterminantBalance)
     spin: SpinSquared = field(default_factory=SpinSquared)
     overlap: Overlap[MoleculeReferenceState] = field(default_factory=Overlap)
     density: CartesianDensity = field(
@@ -138,6 +141,7 @@ def _wire_estimators(
     energy.ph.f_log_psi = wf.logpsi
     energy.ph.atom_symbols = symbols
     energy.ph.ph = list(system.ph_elements)
+    settings.det_balance.evaluate_fn = wf.evaluate
     settings.spin.n_up, settings.spin.n_down = system.electron_spins
     settings.spin.phase_logpsi = wf.phase_logpsi
     for ref in filter(None, settings.overlap.states.values()):
@@ -173,7 +177,8 @@ class MoleculeWorkflowBase:
         default_factory=MCMCSampler
     )
     estimators: Annotated[
-        MoleculeEstimators, WithToggles(spin=False, overlap=False, density=False)
+        MoleculeEstimators,
+        WithToggles(det_balance=True, spin=False, overlap=False, density=False),
     ] = field(default_factory=MoleculeEstimators)
 
     def __post_init__(self) -> None:
@@ -269,7 +274,9 @@ class MoleculeTrainWorkflow(MoleculeWorkflowBase, VMCWorkflow):
 class MoleculeEvalWorkflow(MoleculeWorkflowBase, EvaluationWorkflow):
     estimators: Annotated[
         MoleculeEstimators,
-        WithToggles(energy=True, spin=False, overlap=False, density=False),
+        WithToggles(
+            energy=True, det_balance=False, spin=False, overlap=False, density=False
+        ),
         HideLoss(),
     ] = field(default_factory=MoleculeEstimators)
 

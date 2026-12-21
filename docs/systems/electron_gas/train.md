@@ -155,6 +155,11 @@ orbitals before VMC training. Walkers are sampled from the free-electron
 reference distribution during pretraining, and the run and writer settings
 follow the same schemas as the train stage.
 
+When training a multi-determinant wavefunction without pretraining
+(`pretrain.run.iterations=0`), set `wf.det_init_spread=1e-3` alongside the
+default `estimators.det_balance` penalty to prevent determinant collapse (see
+<project:../../guide/estimators/det-balance.md>).
+
 ### Run options (`pretrain.run.*`)
 
 ```{eval-rst}

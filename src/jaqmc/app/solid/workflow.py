@@ -16,6 +16,7 @@ from upath import UPath
 from jaqmc import citations
 from jaqmc.estimator import EstimatorCollection, HideLoss, WithToggles
 from jaqmc.estimator.density import FractionalAxis, FractionalDensity
+from jaqmc.estimator.det_balance import DeterminantBalance
 from jaqmc.estimator.ecp import ECPEnergy
 from jaqmc.estimator.kinetic import EuclideanKinetic
 from jaqmc.estimator.overlap import Overlap, ReferenceState
@@ -89,6 +90,7 @@ class SolidEstimators(EstimatorCollection):
 
     Args:
         energy: Energy component estimators.
+        det_balance: Determinant balancing estimator and regularization penalty.
         spin: Total spin-squared (:math:`S^2`) estimator.
         overlap: Wavefunction overlap estimator.
         density: Electron density histogram in fractional supercell
@@ -96,6 +98,7 @@ class SolidEstimators(EstimatorCollection):
     """
 
     energy: SolidEnergyEstimators = field(default_factory=SolidEnergyEstimators)
+    det_balance: DeterminantBalance = field(default_factory=DeterminantBalance)
     spin: SpinSquared = field(default_factory=SpinSquared)
     overlap: Overlap[SolidReferenceState] = field(default_factory=Overlap)
     density: FractionalDensity = field(
@@ -193,6 +196,7 @@ def _wire_estimators(
     energy.ph.atom_symbols = symbols
     energy.ph.ph = list(system.ph_elements)
     energy.ph.distance_fn = build_distance_fn(lattice)
+    settings.det_balance.evaluate_fn = wf.evaluate
     settings.spin.n_up, settings.spin.n_down = system.electron_spins
     settings.spin.phase_logpsi = wf.phase_logpsi
     for ref in filter(None, settings.overlap.states.values()):
@@ -222,7 +226,8 @@ class SolidWorkflowBase:
         default_factory=MCMCSampler
     )
     estimators: Annotated[
-        SolidEstimators, WithToggles(spin=False, overlap=False, density=False)
+        SolidEstimators,
+        WithToggles(det_balance=True, spin=False, overlap=False, density=False),
     ] = field(default_factory=SolidEstimators)
     reference: str | None = None
 
@@ -304,7 +309,9 @@ class SolidTrainWorkflow(SolidWorkflowBase, VMCWorkflow):
 class SolidEvalWorkflow(SolidWorkflowBase, EvaluationWorkflow):
     estimators: Annotated[
         SolidEstimators,
-        WithToggles(energy=True, spin=False, overlap=False, density=False),
+        WithToggles(
+            energy=True, det_balance=False, spin=False, overlap=False, density=False
+        ),
         HideLoss(),
     ] = field(default_factory=SolidEstimators)
 

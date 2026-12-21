@@ -66,6 +66,10 @@ class LapNetWavefunction(MoleculeWavefunctionModule):
         use_orbital_bias: Whether to use bias in the orbital projection layer.
         rescale: If True, use log-scaled atom-electron input features.
         jastrow_alpha_init: Initial value for Jastrow alpha parameters.
+        det_init_spread: Relative per-determinant weight variation in
+            ``[0, 1]`` for orbital projection initialization. ``1.0``
+            (default) uses independent weights per determinant; set e.g.
+            ``1e-3`` when training without pretraining.
         full_det: Whether to use full determinants (must be ``True``).
     """
 
@@ -84,6 +88,7 @@ class LapNetWavefunction(MoleculeWavefunctionModule):
     use_orbital_bias: bool = False
     rescale: bool = True
     jastrow_alpha_init: float = 1.0
+    det_init_spread: float = 1.0
     full_det: bool = True
 
     def setup(self) -> None:
@@ -112,6 +117,7 @@ class LapNetWavefunction(MoleculeWavefunctionModule):
             ndets=self.ndets,
             use_bias=self.use_orbital_bias,
             dtype=dtype,
+            det_init_spread=self.det_init_spread,
         )
         self.envelope_layer = Envelope(
             envelope_type=self.envelope,

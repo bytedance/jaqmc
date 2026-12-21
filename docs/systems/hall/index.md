@@ -39,7 +39,11 @@ share that spinor interface; see [Evaluation](#evaluation).
 
 Energy estimators include spherical kinetic energy and Coulomb potential
 energy (chord distance between electrons). Training reports `Lz` and
-`L_square` on the console. For the kinetic formulation, see
+`L_square` on the console and enables `estimators.det_balance`
+({class}`~jaqmc.estimator.det_balance.DeterminantBalance`, see
+<project:../../guide/estimators/det-balance.md>) by default for
+multi-determinant runs (`wf.ndets > 1`, where setting `wf.det_init_spread=1e-3`
+keeps initial determinants balanced without pretraining). For the kinetic formulation, see
 [Kinetic energy](../../guide/estimators/kinetic.md#spherical-kinetic-energy);
 for angular momentum, see
 [Angular momentum](../../guide/estimators/angular-momentum.md);

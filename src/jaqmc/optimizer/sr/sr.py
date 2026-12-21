@@ -165,6 +165,7 @@ class SROptimizer:
         *,
         batched_data: BatchedData,
         dloss_dlogpsi: jax.Array | None = None,
+        momentum_grads: optax.Updates | None = None,
         **extra,
     ) -> tuple[optax.Updates, optax.OptState]:
         """Apply one SR update.
@@ -184,6 +185,7 @@ class SROptimizer:
             params,
             data=batched_data.data,
             dloss_dlogpsi=dloss_dlogpsi,
+            momentum_grads=momentum_grads,
         )
 
 

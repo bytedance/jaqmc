@@ -12,6 +12,7 @@ from jax import numpy as jnp
 from jaqmc import citations
 from jaqmc.app.solid.hamiltonian import PotentialEnergy
 from jaqmc.estimator import EstimatorCollection, HideLoss, WithToggles
+from jaqmc.estimator.det_balance import DeterminantBalance
 from jaqmc.estimator.kinetic import EuclideanKinetic
 from jaqmc.estimator.overlap import Overlap, ReferenceState
 from jaqmc.estimator.spin import SpinSquared
@@ -71,6 +72,7 @@ class ElectronGasEstimators(EstimatorCollection):
 
     Args:
         energy: Energy component estimators.
+        det_balance: Determinant balancing estimator and regularization penalty.
         spin: Total spin-squared (:math:`S^2`) estimator.
         overlap: Wavefunction overlap estimator.
     """
@@ -78,6 +80,7 @@ class ElectronGasEstimators(EstimatorCollection):
     energy: ElectronGasEnergyEstimators = field(
         default_factory=ElectronGasEnergyEstimators
     )
+    det_balance: DeterminantBalance = field(default_factory=DeterminantBalance)
     spin: SpinSquared = field(default_factory=SpinSquared)
     overlap: Overlap[ElectronGasReferenceState] = field(default_factory=Overlap)
 
@@ -100,7 +103,8 @@ class ElectronGasWorkflowBase:
         default_factory=MCMCSampler
     )
     estimators: Annotated[
-        ElectronGasEstimators, WithToggles(spin=False, overlap=False)
+        ElectronGasEstimators,
+        WithToggles(det_balance=True, spin=False, overlap=False),
     ] = field(default_factory=ElectronGasEstimators)
 
     def __post_init__(self) -> None:
@@ -133,6 +137,19 @@ class ElectronGasTrainWorkflow(ElectronGasWorkflowBase, VMCWorkflow):
         reference = _configure_system(self.system, self.wf)
         lattice = jnp.asarray(self.system.lattice)
         wire(self.sampler, sampling_proposal=make_pbc_gaussian_proposal(lattice))
+        if self.pretrain.run.iterations > 0:
+            self.pretrain_stage = self._build_pretrain_stage(reference)
+        train = VMCWorkStage.builder(self.train.run, self.wf, name="train")
+        train.configure_sample_plan(self.wf.logpsi, {"electrons": self.sampler})
+        train.configure_optimizer(self.train.optim, f_log_psi=self.wf.logpsi)
+        _wire_estimators(self.estimators, self.wf, self.system, self.sampler)
+        train.configure_estimators(self.estimators)
+        train.configure_loss_grads(self.train.grads)
+        train.configure_writers(self.train.writers)
+        self.train_stage = train.build()
+        self.data_init = partial(data_init, self.system)
+
+    def _build_pretrain_stage(self, reference: FreeElectronReference) -> VMCWorkStage:
         loss = make_pretrain_loss(
             orbitals_fn=self.wf.orbitals,
             orbital_ref=reference,
@@ -149,16 +166,7 @@ class ElectronGasTrainWorkflow(ElectronGasWorkflowBase, VMCWorkflow):
         pretrain.configure_optimizer(self.pretrain.optim, f_log_psi=self.wf.logpsi)
         pretrain.configure_estimators({"grads": loss})
         pretrain.configure_writers(self.pretrain.writers)
-        train = VMCWorkStage.builder(self.train.run, self.wf, name="train")
-        train.configure_sample_plan(self.wf.logpsi, {"electrons": self.sampler})
-        train.configure_optimizer(self.train.optim, f_log_psi=self.wf.logpsi)
-        _wire_estimators(self.estimators, self.wf, self.system, self.sampler)
-        train.configure_estimators(self.estimators)
-        train.configure_loss_grads(self.train.grads)
-        train.configure_writers(self.train.writers)
-        self.pretrain_stage = pretrain.build()
-        self.train_stage = train.build()
-        self.data_init = partial(data_init, self.system)
+        return pretrain.build()
 
 
 @configurable_dataclass
@@ -167,7 +175,7 @@ class ElectronGasEvalWorkflow(ElectronGasWorkflowBase, EvaluationWorkflow):
 
     estimators: Annotated[
         ElectronGasEstimators,
-        WithToggles(energy=True, spin=False, overlap=False),
+        WithToggles(energy=True, det_balance=False, spin=False, overlap=False),
         HideLoss(),
     ] = field(default_factory=ElectronGasEstimators)
 
@@ -211,6 +219,7 @@ def _wire_estimators(
 ) -> None:
     settings.energy.potential.supercell_lattice = jnp.asarray(system.lattice)
     settings.energy.kinetic.f_log_psi = wf.logpsi
+    settings.det_balance.evaluate_fn = wf.evaluate
     settings.spin.n_up, settings.spin.n_down = system.nspins
     settings.spin.phase_logpsi = wf.phase_logpsi
     for ref in filter(None, settings.overlap.states.values()):

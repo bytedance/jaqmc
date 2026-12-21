@@ -8,6 +8,7 @@ Physics, derivations, and computational details behind JaQMC's built-in estimato
 - <project:ecp.md>: Semi-local effective core potential (ECP) contributions, quadrature details
 - <project:ph.md>: Local pseudopotential, or Pseudo-Hamiltonian (PH), parallel to the semi-local ECP family
 - <project:spin.md>: Spin contamination measurement and penalty via coordinate-swap ratios
+- <project:det-balance.md>: Determinant magnitude balancing diagnostic and KL-divergence penalty
 - <project:overlap.md>: Wavefunction overlap estimation and orthogonalization penalty for excited states
 - <project:density.md>: Electron density histograms (Cartesian, fractional, and spherical)
 - <project:loss-grad.md>: VMC gradient estimator, penalty loss terms, and outlier clipping
@@ -25,6 +26,7 @@ ewald.md
 ecp.md
 ph.md
 spin.md
+det-balance.md
 overlap.md
 density.md
 loss-grad.md

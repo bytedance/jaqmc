@@ -38,12 +38,7 @@ def test_molecule_workflow_wires_ph_parallel_to_ecp():
     workflow.build_runtime()
     estimators = dict(workflow.estimators)
 
-    assert list(estimators) == [
-        "energy.potential",
-        "energy.ecp",
-        "energy.ph",
-        "energy.total",
-    ]
+    assert "energy.kinetic" not in estimators
     assert isinstance(estimators["energy.ecp"], ECPEnergy)
     assert isinstance(estimators["energy.ph"], PHEnergy)
     assert estimators["energy.ecp"].atom_symbols == ["Fe", "Li", "H"]
@@ -77,12 +72,7 @@ def test_solid_workflow_wires_ph_parallel_to_ecp(monkeypatch):
     workflow.build_runtime()
     estimators = dict(workflow.estimators)
 
-    assert list(estimators) == [
-        "energy.potential",
-        "energy.ecp",
-        "energy.ph",
-        "energy.total",
-    ]
+    assert "energy.kinetic" not in estimators
     assert isinstance(estimators["energy.ecp"], ECPEnergy)
     assert isinstance(estimators["energy.ph"], PHEnergy)
     assert estimators["energy.ph"].atom_symbols == ["Fe", "Li", "Fe", "Li"]
@@ -131,12 +121,10 @@ def test_molecule_workflow_normalizes_kinetic_estimator_during_parsing():
         {"system": {"module": "atom", "symbol": "Fe", "pp": "ph"}}
     )
 
-    assert list(all_electron.estimators) == [
-        "energy.potential",
-        "energy.kinetic",
-        "energy.total",
-    ]
-    assert list(ph.estimators) == ["energy.potential", "energy.ph", "energy.total"]
+    assert all_electron.estimators.is_enabled("energy.kinetic")
+    assert not all_electron.estimators.is_enabled("energy.ph")
+    assert not ph.estimators.is_enabled("energy.kinetic")
+    assert ph.estimators.is_enabled("energy.ph")
 
     energy = yaml.safe_load(ph.to_yaml())["estimators"]["energy"]
     assert "enabled" not in energy["kinetic"]

@@ -151,7 +151,7 @@ The workflow resolves {class}`~jaqmc.estimator.loss_grad.LossGrad` from `train.g
 (hall-train-estimators)=
 ## Estimators (`estimators.*`)
 
-Training and evaluation share the same estimator collection, with training exposing `loss_weight` settings for VMC gradient and penalty computation (see [Angular momentum penalties](index.md#angular-momentum-penalties), [Loss and gradient](../../guide/estimators/loss-grad.md), and [How Estimators Work](../../guide/estimators/index.md)) and keeping the total-energy estimator always enabled. See the [evaluation estimator config](#hall-estimators) for evaluation defaults.
+Training and evaluation share the same estimator collection, with training exposing `loss_weight` settings for VMC gradient and penalty computation (see [Angular momentum penalties](index.md#angular-momentum-penalties), [Determinant balance](../../guide/estimators/det-balance.md), [Loss and gradient](../../guide/estimators/loss-grad.md), and [How Estimators Work](../../guide/estimators/index.md)) and keeping the total-energy estimator always enabled. When training with `wf.ndets > 1`, set `wf.det_init_spread=1e-3` alongside the default `estimators.det_balance` penalty to prevent determinant collapse. See the [evaluation estimator config](#hall-estimators) for evaluation defaults.
 
 ```{eval-rst}
 .. config-defaults::
