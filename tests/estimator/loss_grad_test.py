@@ -309,3 +309,24 @@ def test_vmc_stage_wires_loss_grad_and_skips_unused_logpsi_vjp():
     assert isinstance(train_stage.estimators.estimators["loss_grad"], LossGrad)
     _, stats = train_compute(train_state, sub_rngs)
     np.testing.assert_allclose(stats["loss"], stats["loss:total_energy"])
+
+
+def test_loss_grad_two_pass_centering_avoids_float32_cancellation(monkeypatch):
+    """Adding a large constant energy offset preserves the float32 gradient."""
+    _mock_all_gather_identity(monkeypatch)
+    # 2^-10 is exactly representable both near 0 and near -1640.5 in float32,
+    # so any gradient discrepancy comes purely from centering cancellation.
+    base = jnp.array([0.0, 0.0, 2.0**-10], dtype=jnp.float32)
+    grads_w = jnp.array([100.0, 100.0, 101.0], dtype=jnp.float32)
+
+    base_stats = _eval_loss_grad_with_mock_logpsi(
+        grads_w, loss_term("total_energy", base, weight=1.0), clip_method="none"
+    )
+    shifted_stats = _eval_loss_grad_with_mock_logpsi(
+        grads_w,
+        loss_term("total_energy", base - 1640.5, weight=1.0),
+        clip_method="none",
+    )
+    np.testing.assert_allclose(
+        shifted_stats["grads"]["w"], base_stats["grads"]["w"], rtol=1e-5
+    )
