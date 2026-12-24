@@ -11,7 +11,9 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import jax
+import numpy as np
 import pytest
+from jax.experimental import multihost_utils
 from upath import UPath
 
 from jaqmc.utils.compilation_cache import (
@@ -151,6 +153,11 @@ def test_environment_buckets_isolate_artifacts_and_reuse_previous_environment(
         ["NVIDIA H20", "NVIDIA A100-SXM4-80GB", "NVIDIA H20"],
         16,
         2,
+    )
+    monkeypatch.setattr(
+        multihost_utils,
+        "process_allgather",
+        lambda token: np.stack([token] * jax.process_count()),
     )
     for index, environment in enumerate((baseline, alternate, baseline)):
         version, kinds, device_count, process_count = environment

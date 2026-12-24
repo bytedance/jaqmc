@@ -183,3 +183,89 @@ def test_distributed_training(tmp_path: Path, run, num_processes, mode):
         assert found_log, "No distributed initialization logs found"
     else:
         assert "2 local XLA devices across 1 processes" in results[0][2]
+
+
+def run_cache_preload(distributed, save_path):
+    import jax
+    from upath import UPath
+
+    from jaqmc.utils.compilation_cache import (
+        _compilation_cache_namespace,
+        compilation_cache_scope,
+    )
+    from jaqmc.utils.runtime import DistributedConfig
+
+    DistributedConfig(**distributed).init_runtime()
+    rank = jax.process_index()
+    root = Path(save_path) / str(rank)
+    bucket = root / _compilation_cache_namespace()
+    bucket.mkdir(parents=True)
+    entry = bucket / "entry"
+    entry.write_bytes(b"abc")
+
+    with compilation_cache_scope(root):
+        local = Path(jax.config.values["jax_compilation_cache_dir"])
+        assert (local / "entry").read_bytes() == b"abc"
+
+    from unittest.mock import patch
+
+    previous_enabled = jax.config.values["jax_enable_compilation_cache"]
+    previous_dir = jax.config.values["jax_compilation_cache_dir"]
+
+    def expect_disabled():
+        with compilation_cache_scope(root):
+            assert not jax.config.values["jax_enable_compilation_cache"]
+            assert jax.config.values["jax_compilation_cache_dir"] == previous_dir
+        assert jax.config.values["jax_enable_compilation_cache"] == previous_enabled
+
+    if rank == 1:
+        entry.unlink()
+    with jax.disable_jit():
+        expect_disabled()
+
+    if rank == 1:
+        entry.write_bytes(b"a")
+    expect_disabled()
+
+    def interrupted_copy(src, dst):
+        dst.write(src.read(1))
+        raise OSError("interrupted download")
+
+    if rank == 1:
+        entry.write_bytes(b"abc")
+        with patch("shutil.copyfileobj", interrupted_copy):
+            expect_disabled()
+    else:
+        expect_disabled()
+
+    if rank == 1:
+        with patch(
+            "jaqmc.utils.compilation_cache.TemporaryDirectory",
+            side_effect=OSError("disk full"),
+        ):
+            expect_disabled()
+    else:
+        expect_disabled()
+
+    with (
+        patch.object(type(UPath(root)), "open", side_effect=OSError("boom")),
+        compilation_cache_scope(root),
+    ):
+        local = Path(jax.config.values["jax_compilation_cache_dir"])
+        assert list(local.rglob("*")) == []
+
+    with (
+        patch(
+            "jaqmc.utils.compilation_cache.TemporaryDirectory",
+            side_effect=OSError("disk full"),
+        ),
+        compilation_cache_scope(root),
+    ):
+        assert not jax.config.values["jax_enable_compilation_cache"]
+
+
+@pytest.mark.integration
+def test_multihost_cache_preload(tmp_path):
+    pytest.importorskip("jax", minversion="0.6.0")
+    for _, code, output in run_distributed_test(run_cache_preload, 2, tmp_path):
+        assert code == 0, output

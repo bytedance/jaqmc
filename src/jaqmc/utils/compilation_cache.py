@@ -3,6 +3,7 @@
 
 """Persist JAX cache entries with an opaque mirror that tolerates storage failures."""
 
+import hashlib
 import logging
 import os
 import re
@@ -16,6 +17,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import jax
+import numpy as np
+from jax.experimental import multihost_utils
 from jax.experimental.compilation_cache import compilation_cache
 from upath import UPath
 
@@ -44,6 +47,18 @@ def _restore_jax_cache_state(snapshot: _JaxCacheSnapshot) -> None:
     jax.config.update("jax_enable_compilation_cache", snapshot.enabled)
     jax.config.update("jax_compilation_cache_dir", snapshot.cache_dir)
     jax.config.update("jax_persistent_cache_enable_xla_caches", snapshot.xla_caches)
+
+
+@contextmanager
+def _without_compilation_cache() -> Generator[None, None, None]:
+    # Temporarily disable JAX's persistent compilation cache and restore on exit.
+    snapshot = _snapshot_jax_cache_state()
+    try:
+        compilation_cache.reset_cache()
+        jax.config.update("jax_enable_compilation_cache", False)
+        yield
+    finally:
+        _restore_jax_cache_state(snapshot)
 
 
 def _bind_jax_cache_dir(local_dir: Path) -> None:
@@ -115,8 +130,9 @@ class _CacheMirror:
     local: Path
     synced_files: set[str] = field(default_factory=set)
 
-    def download(self) -> None:
+    def download(self) -> list[tuple[str, int]] | None:
         count, size = 0, 0
+        files: list[tuple[str, int]] = []
         try:
             pending = (
                 [self.target] if self.target.exists() and self.target.is_dir() else []
@@ -144,9 +160,11 @@ class _CacheMirror:
                                 destination.open("wb") as dst,
                             ):
                                 shutil.copyfileobj(src, dst)
-                            size += destination.stat().st_size
+                            file_size = destination.stat().st_size
+                            size += file_size
                             count += 1
                             self.synced_files.add(relative)
+                            files.append((relative, file_size))
                     except Exception as error:
                         if destination is not None:
                             try:
@@ -156,6 +174,7 @@ class _CacheMirror:
                                     "Cannot remove incomplete cache download: %s",
                                     cleanup_error,
                                 )
+                                return None
                         logger.warning(
                             "Cannot download compilation cache %s: %s", source, error
                         )
@@ -168,6 +187,7 @@ class _CacheMirror:
             count,
             size,
         )
+        return files
 
     def upload(self) -> None:
         count, size = 0, 0
@@ -231,15 +251,31 @@ def _cleanup_temporary_cache(temporary: TemporaryDirectory[str]) -> None:
         logger.warning("Cannot clean up compilation cache: %s", error)
 
 
+def _multihost_download_consistent(files: list[tuple[str, int]] | None) -> bool:
+    if jax.process_count() <= 1:
+        return True
+    manifest = hashlib.sha256(b"\x01" if files is not None else b"\x00")
+    for relative, file_size in sorted(files or []):
+        manifest.update(os.fsencode(relative) + f"\0{file_size}\0".encode())
+    token = np.frombuffer(manifest.digest(), dtype=np.uint8)
+    # process_allgather JIT-compiles; bypass any unverified ambient cache.
+    with _without_compilation_cache(), jax.disable_jit(False):
+        gathered = np.asarray(multihost_utils.process_allgather(token))
+    return bool(np.all(gathered == gathered[0]))
+
+
 @contextmanager
 def compilation_cache_scope(
     target_dir: str | os.PathLike[str] | UPath | None, *, enabled: bool = True
 ) -> Generator[None, None, None]:
     """Mirror the current environment's bucket into a private local JAX cache.
 
-    All processes download existing entries. Only process zero uploads, after
-    explicit safepoints and on normal exit. Storage and I/O failures never
-    interrupt the caller, and exceptional exits skip the final upload.
+    All processes download existing entries and, in multi-process runs, verify
+    that they preloaded the same files; if processes diverge, compilation
+    caching is disabled for the scope so every rank falls back to ordinary JIT
+    compilation. Only process zero uploads, after explicit safepoints and on
+    normal exit. Storage and I/O failures never interrupt the caller, and
+    exceptional exits skip the final upload.
 
     Args:
         target_dir: Persistent cache root as a local path or fsspec URI, or
@@ -257,17 +293,27 @@ def compilation_cache_scope(
             jax.config.update("jax_enable_compilation_cache", False)
         elif target_dir is not None:
             namespace = _compilation_cache_namespace()
+            files: list[tuple[str, int]] | None = None
+            mirror: _CacheMirror | None = None
             try:
                 target = _unwrap_cache_protocol(UPath(target_dir)) / namespace
                 temporary = TemporaryDirectory(prefix="jaqmc-jit-cache-")
                 mirror = _CacheMirror(target, Path(temporary.name))
-                mirror.download()
+                files = mirror.download()
             except Exception as error:
                 logger.warning("Cannot initialize compilation cache: %s", error)
-                jax.config.update("jax_enable_compilation_cache", False)
-            else:
+            consistent = _multihost_download_consistent(files)
+            if consistent and mirror is not None and files is not None:
                 _bind_jax_cache_dir(mirror.local)
                 _active_scope.set(mirror)
+            else:
+                if not consistent:
+                    logger.warning(
+                        "Preloaded JAX compilation cache differs across processes; "
+                        "disabling compilation cache for this scope."
+                    )
+                compilation_cache.reset_cache()
+                jax.config.update("jax_enable_compilation_cache", False)
         yield
         sync_compilation_cache()
     finally:
