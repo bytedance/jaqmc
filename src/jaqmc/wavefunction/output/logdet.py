@@ -84,6 +84,9 @@ class LogDet(nn.Module):
         with jax.default_matmul_precision("float32"):
             signs, logdets = jnp.linalg.slogdet(xs.astype(det_dtype))
         logmax = jnp.max(logdets)  # logsumexp trick
+        logmax = jax.lax.stop_gradient(
+            jnp.where(jnp.isfinite(logmax), logmax, jnp.zeros_like(logmax))
+        )
         if jnp.iscomplexobj(xs):
             return ComplexLogDetOutput(
                 logpsi=jnp.log(jnp.sum(signs * jnp.exp(logdets - logmax))) + logmax,
