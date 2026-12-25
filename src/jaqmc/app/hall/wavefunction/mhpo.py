@@ -18,9 +18,8 @@ from jaqmc.app.hall.data import HallData
 from jaqmc.array_types import Params
 from jaqmc.geometry.sphere import cartesian_from_spinor
 from jaqmc.laplacian.precision import ContractionMode, jacobian_contraction_scope
-from jaqmc.wavefunction.base import ComplexWFOutput
-from jaqmc.wavefunction.output.logdet import LogDet
-from jaqmc.wavefunction.output.orbital import SplitChannelDense
+from jaqmc.wavefunction.output.logdet import ComplexLogDetOutput, LogDet
+from jaqmc.wavefunction.output.orbital import SplitChannelDense, approx_equal_det_init
 
 from ._backbone import build_hall_backbone
 from ._dressing import (
@@ -46,23 +45,36 @@ class DirectMonopoleOrbitals(nn.Module):
         nspins: ``(n_up, n_down)`` electron counts.
         ndets: Number of determinants.
         dtype: Projection compute dtype. ``None`` follows incoming activations.
+        det_init_spread: Relative per-determinant weight variation in
+            ``[0, 1]`` for orbital projection initialization. ``1.0``
+            (default) uses independent random weights per determinant.
     """
 
     Q: float
     nspins: tuple[int, int]
     ndets: int
     dtype: DTypeLike | None = None
+    det_init_spread: float = 1.0
 
     def setup(self) -> None:
         q_abs = abs(self.Q)
         n_orb = round(2 * q_abs + 1)
         self.norm_factor = jnp.array(np.sqrt(ss.comb(2 * q_abs, np.arange(n_orb))))
         features = [n_orb, sum(self.nspins), self.ndets]
+        kernel_init = approx_equal_det_init(
+            self.det_init_spread, det_axis=-1, unflatten_shape=(-1, *features)
+        )
         self.orbitals_real = SplitChannelDense(
-            channels=self.nspins, features=features, dtype=self.dtype
+            channels=self.nspins,
+            features=features,
+            dtype=self.dtype,
+            kernel_init=kernel_init,
         )
         self.orbitals_imag = SplitChannelDense(
-            channels=self.nspins, features=features, dtype=self.dtype
+            channels=self.nspins,
+            features=features,
+            dtype=self.dtype,
+            kernel_init=kernel_init,
         )
 
     def __call__(
@@ -96,6 +108,7 @@ class FactorizedMonopoleOrbitals(nn.Module):
     ndets: int
     Q: float
     dtype: DTypeLike | None = None
+    det_init_spread: float = 1.0
 
     @nn.compact
     def __call__(
@@ -108,6 +121,10 @@ class FactorizedMonopoleOrbitals(nn.Module):
         """
         nelec = h_one.shape[-2]
         feature_dim = h_one.shape[-1]
+        features = (self.ndets, feature_dim)
+        kernel_init = approx_equal_det_init(
+            self.det_init_spread, det_axis=1, unflatten_shape=(-1, *features)
+        )
 
         q_abs = abs(self.Q)
         m = jnp.arange(-q_abs, q_abs + 1)
@@ -138,7 +155,10 @@ class FactorizedMonopoleOrbitals(nn.Module):
                 env_in = env_in.astype(self.dtype)
                 h_in = h_part.astype(self.dtype).astype(out_dtype)
             projected_envelope = nn.DenseGeneral(
-                features=(self.ndets, feature_dim), use_bias=False, dtype=self.dtype
+                features=features,
+                use_bias=False,
+                dtype=self.dtype,
+                kernel_init=kernel_init,
             )(env_in)
             if out_dtype is not None:
                 projected_envelope = projected_envelope.astype(out_dtype)
@@ -195,6 +215,10 @@ class MHPO(HallWavefunction):
         num_layers: Number of backbone layers.
         orbital_readout: Monopole-harmonic readout parameterization.
         dressing: Flux dressing configuration (see :class:`DressingConfig`).
+        det_init_spread: Relative per-determinant weight variation in
+            ``[0, 1]`` for orbital projection initialization. ``1.0``
+            (default) uses independent random weights per determinant; set
+            e.g. ``1e-3`` for multi-determinant runs with ``ndets > 1``.
     """
 
     precision: Literal["standard", "fp16_jac", "fp16_mixed"] = "standard"
@@ -205,6 +229,7 @@ class MHPO(HallWavefunction):
     num_layers: int = 2
     orbital_readout: Literal["direct", "factorized"] = "direct"
     dressing: DressingConfig = field(default_factory=DressingConfig)
+    det_init_spread: float = 1.0
 
     def setup(self) -> None:
         q_effective = reduced_monopole_strength(
@@ -232,6 +257,7 @@ class MHPO(HallWavefunction):
                 nspins=self.nspins,
                 ndets=self.ndets,
                 dtype=dtype,
+                det_init_spread=self.det_init_spread,
             )
         elif self.orbital_readout == "factorized":
             self.orbital_layer = FactorizedMonopoleOrbitals(
@@ -239,6 +265,7 @@ class MHPO(HallWavefunction):
                 nspins=self.nspins,
                 ndets=self.ndets,
                 dtype=dtype,
+                det_init_spread=self.det_init_spread,
             )
         else:
             raise ValueError(f"Unknown orbital readout: {self.orbital_readout!r}")
@@ -246,6 +273,7 @@ class MHPO(HallWavefunction):
             config=self.dressing,
             ndets=self.ndets,
             dtype=dtype,
+            det_init_spread=self.det_init_spread,
         )
         self.jastrow_layer = SphericalCoulombJastrow(
             nspins=self.nspins,
@@ -274,7 +302,7 @@ class MHPO(HallWavefunction):
     @nn.nowrap
     def evaluate(
         self, params: Params, data: HallData, *, precision: str | None = None
-    ) -> ComplexWFOutput:
+    ) -> ComplexLogDetOutput:
         """Return structured wavefunction output with an optional mode."""
         module = self if precision is None else self.clone(precision=precision)
         return module.apply(params, data)  # type: ignore[arg-type, return-value]
@@ -292,7 +320,9 @@ class MHPO(HallWavefunction):
         module = self if precision is None else self.clone(precision=precision)
         return module.apply(params, u, v, method=module._logpsi_from_spinor)  # type: ignore[arg-type, return-value]
 
-    def _logpsi_from_spinor(self, u: jnp.ndarray, v: jnp.ndarray) -> jnp.ndarray:
+    def _evaluate_from_spinor(
+        self, u: jnp.ndarray, v: jnp.ndarray
+    ) -> ComplexLogDetOutput:
         cartesian = cartesian_from_spinor(u, v)
 
         with (
@@ -315,4 +345,4 @@ class MHPO(HallWavefunction):
 
         orbitals = jnp.exp(jastrow / sum(self.nspins)) * orbitals
 
-        return self.logdet_layer(orbitals)["logpsi"]
+        return self.logdet_layer(orbitals)

@@ -16,6 +16,7 @@ from jaqmc.estimator.angular_momentum import (
     SphericalAngularMomentumProjection,
 )
 from jaqmc.estimator.density import SphericalDensity
+from jaqmc.estimator.det_balance import DeterminantBalance
 from jaqmc.estimator.kinetic import SphericalKinetic
 from jaqmc.estimator.loss_grad import LossGrad
 from jaqmc.estimator.overlap import Overlap, ReferenceState
@@ -72,6 +73,7 @@ class HallEstimators(EstimatorCollection):
 
     Args:
         energy: Energy component estimators.
+        det_balance: Determinant balancing estimator and regularization penalty.
         angular_momentum: Total angular momentum (:math:`L_z`, :math:`L_z^2`,
             and :math:`L^2`) on the sphere.
         angular_projection: Total-angular-momentum sector projection
@@ -87,6 +89,7 @@ class HallEstimators(EstimatorCollection):
     """
 
     energy: HallEnergyEstimators = field(default_factory=HallEnergyEstimators)
+    det_balance: DeterminantBalance = field(default_factory=DeterminantBalance)
     angular_momentum: SphericalAngularMomentum = field(
         default_factory=SphericalAngularMomentum
     )
@@ -137,6 +140,7 @@ def _wire_estimators(
     energy.potential.monopole_strength = q
     energy.potential.radius = radius
     energy.potential.interaction_strength = system.interaction_strength
+    settings.det_balance.evaluate_fn = wf.evaluate
     settings.angular_momentum.f_log_psi_from_spinor = wf.logpsi_from_spinor
     settings.angular_projection.f_log_psi_from_spinor = wf.logpsi_from_spinor
     for ref in filter(None, settings.overlap.states.values()):
@@ -165,6 +169,7 @@ class HallWorkflowBase:
     estimators: Annotated[
         HallEstimators,
         WithToggles(
+            det_balance=True,
             angular_momentum=True,
             angular_projection=False,
             overlap=False,
@@ -217,6 +222,7 @@ class HallEvalWorkflow(HallWorkflowBase, EvaluationWorkflow):
         HallEstimators,
         WithToggles(
             energy=True,
+            det_balance=False,
             angular_momentum=True,
             angular_projection=False,
             overlap=False,

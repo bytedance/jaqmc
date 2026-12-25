@@ -6,13 +6,14 @@ from typing import Any, Literal
 
 import jax
 import numpy as np
+import pytest
 import yaml
 from jax import lax
 from jax import numpy as jnp
 
 from jaqmc.data import BatchedData, Data
 from jaqmc.estimator.base import EstimatorStats
-from jaqmc.estimator.loss_grad import LossGrad, loss_term
+from jaqmc.estimator.loss_grad import LossGrad, direct_loss_term, loss_term
 from jaqmc.estimator.total_energy import TotalEnergy
 from jaqmc.utils.clip import clip_observable
 from jaqmc.utils.config import config_to_yaml, configurable_dataclass, parse_config
@@ -262,10 +263,7 @@ def test_loss_grad_consumes_step_reduced_direct_grad(monkeypatch):
     step_stats = _eval_loss_grad_with_mock_logpsi(
         jnp.array([1.0, 2.0, 3.0]),
         {},
-        step_reduced={
-            "aux:loss:reg": jnp.array(0.25),
-            "aux:direct_grad:reg": {"w": jnp.array(0.75)},
-        },
+        step_reduced=direct_loss_term("reg", jnp.array(0.25), {"w": jnp.array(0.75)}),
         clip_method="none",
     )
     np.testing.assert_allclose(step_stats["loss:reg"], 0.25)
@@ -273,17 +271,21 @@ def test_loss_grad_consumes_step_reduced_direct_grad(monkeypatch):
     np.testing.assert_allclose(step_stats["grads"]["w"], 0.75)
 
 
-def test_loss_grad_handles_local_direct_grad_with_reduced_loss_only(monkeypatch):
-    _mock_all_gather_identity(monkeypatch)
-    step_stats = _eval_loss_grad_with_mock_logpsi(
-        jnp.array([1.0, 2.0, 3.0]),
-        {"aux:direct_grad:custom": {"w": jnp.array([1.0, 2.0, 3.0])}},
-        step_reduced={"aux:loss:custom": jnp.array(0.5)},
-        clip_method="none",
-    )
-    np.testing.assert_allclose(step_stats["loss:custom"], 0.5)
-    np.testing.assert_allclose(step_stats["loss"], 0.5)
-    np.testing.assert_allclose(step_stats["grads"]["w"], 2.0)
+def test_loss_grad_rejects_invalid_loss_term_placement():
+    with pytest.raises(ValueError, match="Duplicate loss term"):
+        _eval_loss_grad_with_mock_logpsi(
+            jnp.array([1.0, 2.0]),
+            direct_loss_term(
+                "dup", jnp.array([1.0, 2.0]), {"w": jnp.array([1.0, 2.0])}
+            ),
+            step_reduced=direct_loss_term("dup", jnp.array(1.5), {"w": jnp.array(1.5)}),
+        )
+    with pytest.raises(ValueError, match="step_reduced cannot carry per-walker"):
+        _eval_loss_grad_with_mock_logpsi(
+            jnp.array([1.0, 2.0]),
+            {},
+            step_reduced=loss_term("bad", jnp.array([1.0, 2.0])),
+        )
 
 
 def test_vmc_stage_wires_loss_grad_and_skips_unused_logpsi_vjp():
@@ -299,10 +301,11 @@ def test_vmc_stage_wires_loss_grad_and_skips_unused_logpsi_vjp():
     class _DirectGradEstimator(PerWalkerEstimator):
         def evaluate_single_walker(self, params, data, prev_stats, state, rngs):
             del data, prev_stats, rngs
-            return {
-                "aux:loss:pretrain": jnp.array(1.5),
-                "aux:direct_grad:pretrain": jax.tree.map(jnp.ones_like, params),
-            }, state
+            return direct_loss_term(
+                "pretrain",
+                jnp.array(1.5),
+                jax.tree.map(jnp.ones_like, params),
+            ), state
 
     wf = HydrogenAtom()
     rng = jax.random.key(0)

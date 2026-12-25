@@ -73,6 +73,10 @@ class SolidWavefunction(Wavefunction[SolidData, ComplexLogDetOutput]):
         orbitals_spin_split: If True, use separate orbital layer and envelope
             parameters for each spin channel. Only effective when both spin
             channels are occupied.
+        det_init_spread: Relative per-determinant weight variation in
+            ``[0, 1]`` for orbital projection initialization. ``1.0``
+            (default) uses independent weights per determinant; set e.g.
+            ``1e-3`` when training without pretraining.
         full_det: Whether to use full determinants (default: True).
     """
 
@@ -88,6 +92,7 @@ class SolidWavefunction(Wavefunction[SolidData, ComplexLogDetOutput]):
     envelope_type: EnvelopeType = EnvelopeType.abs_isotropic
     sym_type: SymmetryType = SymmetryType.minimal
     orbitals_spin_split: bool = True
+    det_init_spread: float = 1.0
     full_det: bool = True
 
     def setup(self) -> None:
@@ -114,6 +119,7 @@ class SolidWavefunction(Wavefunction[SolidData, ComplexLogDetOutput]):
             orbitals_spin_split=self.orbitals_spin_split,
             use_bias=False,
             dtype=dtype,
+            det_init_spread=self.det_init_spread,
         )
         self.imag_orbital_layer = OrbitalProjection(
             nspins=self.nspins,
@@ -121,6 +127,7 @@ class SolidWavefunction(Wavefunction[SolidData, ComplexLogDetOutput]):
             orbitals_spin_split=self.orbitals_spin_split,
             use_bias=False,
             dtype=dtype,
+            det_init_spread=self.det_init_spread,
         )
 
         self.envelope_layer = Envelope(

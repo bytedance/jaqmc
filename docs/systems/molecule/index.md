@@ -228,7 +228,11 @@ workflow is described in <project:reference.md>.
 The training stage computes energy from several components: kinetic energy,
 Coulomb potential, and, when a pseudopotential is configured through `system.pp`,
 pseudopotential contributions from ECP and/or PH atoms. All stats keys that
-start with `energy:` are summed into `total_energy` automatically.
+start with `energy:` are summed into `total_energy` automatically. Training
+workflows also enable `estimators.det_balance`
+({class}`~jaqmc.estimator.det_balance.DeterminantBalance`, see
+<project:../../guide/estimators/det-balance.md>) by default to prevent
+determinant collapse during early VMC steps.
 
 For the full list of molecule estimators beyond energy, see the
 [estimator configuration reference](#molecule-estimators). For the physics

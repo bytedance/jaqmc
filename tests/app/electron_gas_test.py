@@ -18,6 +18,7 @@ from jaqmc.app.electron_gas.workflow import (
     ElectronGasEvalWorkflow,
     ElectronGasTrainWorkflow,
 )
+from jaqmc.estimator.det_balance import DeterminantBalance
 from jaqmc.estimator.kinetic import EuclideanKinetic, LaplacianMode
 from tests.estimator.helpers import eval_single_walker
 from tests.jax_version import requires_forward_laplacian
@@ -135,6 +136,44 @@ def test_uniform_data_and_solid_wavefunction_reuse() -> None:
     expected_phase = jnp.exp(2j * jnp.pi * config.twist[0])
     assert jnp.allclose(translated_logpsi.real, output["logpsi"].real, atol=1e-6)
     assert jnp.allclose(phase_ratio, expected_phase, atol=1e-6)
+
+
+def test_electron_gas_det_balance_and_optional_pretrain() -> None:
+    default_train = ElectronGasTrainWorkflow.from_config({})
+    default_train.build_runtime()
+    assert default_train.pretrain_stage is not None
+    default_det = default_train.train_stage.estimators.estimators["det_balance"]
+    assert isinstance(default_det, DeterminantBalance)
+
+    no_pretrain = ElectronGasTrainWorkflow.from_config(
+        {
+            "pretrain": {"run": {"iterations": 0}},
+            "estimators": {"det_balance": {"loss_weight": 5e-3}},
+        }
+    )
+    no_pretrain.build_runtime()
+    assert no_pretrain.pretrain_stage is None
+    det_est = no_pretrain.train_stage.estimators.estimators["det_balance"]
+    assert isinstance(det_est, DeterminantBalance)
+    assert det_est.loss_weight == pytest.approx(5e-3)
+
+    disabled_train = ElectronGasTrainWorkflow.from_config(
+        {"estimators": {"det_balance": {"enabled": False}}}
+    )
+    disabled_train.build_runtime()
+    assert "det_balance" not in disabled_train.train_stage.estimators.estimators
+
+    default_eval = ElectronGasEvalWorkflow.from_config({})
+    default_eval.build_runtime()
+    assert "det_balance" not in default_eval.evaluation_stage.estimators.estimators
+
+    eval_wf = ElectronGasEvalWorkflow.from_config(
+        {"estimators": {"det_balance": {"enabled": True}}}
+    )
+    eval_wf.build_runtime()
+    eval_det = eval_wf.evaluation_stage.estimators.estimators["det_balance"]
+    assert isinstance(eval_det, DeterminantBalance)
+    assert eval_det.loss_weight is None
 
 
 @pytest.mark.parametrize(

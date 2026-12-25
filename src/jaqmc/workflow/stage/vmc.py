@@ -231,6 +231,7 @@ class VMCWorkStage(SamplingWorkStage):
         final_stats = self.estimators.finalize_stats(batched, estimator_state)
         grads = final_stats.pop("grads", None)
         dloss_dlogpsi = final_stats.pop("dloss_dlogpsi", None)
+        momentum_grads = final_stats.pop("momentum_grads", None)
         if grads is None:
             raise ValueError("None of the estimators provides `grads` stats.")
         updates, opt_state = self.optimizer.update(
@@ -240,6 +241,7 @@ class VMCWorkStage(SamplingWorkStage):
             batched_data=data,
             rngs=opt_rngs,
             dloss_dlogpsi=dloss_dlogpsi,
+            momentum_grads=momentum_grads,
         )
         params = optax.apply_updates(state.params, updates)
         new_state = replace(

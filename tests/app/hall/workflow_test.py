@@ -13,6 +13,7 @@ from jaqmc.estimator.angular_momentum import (
     SphericalAngularMomentum,
     SphericalAngularMomentumProjection,
 )
+from jaqmc.estimator.det_balance import DeterminantBalance
 from jaqmc.estimator.loss_grad import LossGrad
 from jaqmc.estimator.total_energy import TotalEnergy
 
@@ -66,16 +67,17 @@ def test_penalty_configures_angular_momentum_estimator():
     am = estimators["angular_momentum"]
     assert isinstance(am, SphericalAngularMomentum)
     assert am.loss_weight is not None
-    np.testing.assert_allclose(am.loss_weight.lz, -1.5)
-    np.testing.assert_allclose(am.loss_weight.lz_square, 1.0)
-    np.testing.assert_allclose(am.loss_weight.l_square, 0.5)
+    assert am.loss_weight.lz == pytest.approx(-1.5)
+    assert am.loss_weight.lz_square == pytest.approx(1.0)
+    assert am.loss_weight.l_square == pytest.approx(0.5)
 
 
 def test_default_energy_loss_grads():
     train_est = _train_estimators({})
     total = train_est["energy.total"]
     assert isinstance(total, TotalEnergy)
-    np.testing.assert_allclose(total.loss_weight, 1.0)
+    assert total.loss_weight == pytest.approx(1.0)
+    assert isinstance(train_est["det_balance"], DeterminantBalance)
     grads = train_est["loss_grad"]
     assert isinstance(grads, LossGrad)
     assert grads.clip_method == "mad"
@@ -83,13 +85,26 @@ def test_default_energy_loss_grads():
     am = train_est["angular_momentum"]
     assert isinstance(am, SphericalAngularMomentum)
     assert am.loss_weight is not None
-    np.testing.assert_allclose(am.loss_weight.lz, 0.0)
-    np.testing.assert_allclose(am.loss_weight.lz_square, 0.0)
-    np.testing.assert_allclose(am.loss_weight.l_square, 0.0)
+    assert am.loss_weight.lz == pytest.approx(0.0)
+    assert am.loss_weight.lz_square == pytest.approx(0.0)
+    assert am.loss_weight.l_square == pytest.approx(0.0)
 
     eval_est = _eval_estimators({})
     assert isinstance(eval_est["energy.total"], TotalEnergy)
     assert eval_est["energy.total"].loss_weight is None
+    assert "det_balance" not in eval_est
+
+    disabled_est = _train_estimators(
+        {"estimators": {"det_balance": {"enabled": False}}}
+    )
+    assert "det_balance" not in disabled_est
+
+    custom_est = _train_estimators(
+        {"estimators": {"det_balance": {"loss_weight": 5e-3}}}
+    )
+    det_balance = custom_est["det_balance"]
+    assert isinstance(det_balance, DeterminantBalance)
+    assert det_balance.loss_weight == pytest.approx(5e-3)
 
 
 def test_train_grads_override():

@@ -87,8 +87,8 @@ Gaussian proposal. Pretraining and training share these settings.
 ## Reference (`reference`)
 
 Optional path to a `reference.npz`. When omitted, `train` reuses one from the
-run directory or generates one with PySCF; the solid ansatz loads its occupied
-k-points from the file even when `pretrain.run.iterations=0`.
+run directory or generates one with PySCF. The solid ansatz loads its occupied
+k-points from this file even when `pretrain.run.iterations=0`.
 <project:reference.md> describes resolution and standalone preparation.
 
 In YAML:
@@ -98,6 +98,11 @@ reference: ./runs/lih_solid/hf/reference.npz
 ```
 
 Or as a CLI override: `reference=./runs/lih_solid/hf/reference.npz`.
+
+When training a multi-determinant wavefunction without pretraining
+(`pretrain.run.iterations=0`), set `wf.det_init_spread=1e-3` alongside the
+default `estimators.det_balance` penalty to prevent determinant collapse (see
+<project:../../guide/estimators/det-balance.md>).
 
 ---
 

@@ -7,6 +7,8 @@ from collections.abc import Callable
 
 from jax import numpy as jnp
 
+from jaqmc.wavefunction.output.logdet import ComplexLogDetOutput, LogDet
+
 from .base import HallWavefunction, lll_monopole_harmonics
 
 __all__ = ["Laughlin"]
@@ -74,6 +76,7 @@ class Laughlin(HallWavefunction):
                 f"{{2*Q1, 2*Q1+1, 2*Q1+2}} for quasihole, ground, or "
                 f"quasiparticle."
             )
+        self.logdet_layer = LogDet()
 
     def _check_lz(self) -> None:
         """Validate that ``excitation_lz`` is compatible with ``Q1``.
@@ -87,11 +90,11 @@ class Laughlin(HallWavefunction):
                 f"Impossible excitation_lz={self.excitation_lz} for Q1={self.Q1}."
             )
 
-    def _logpsi_from_spinor(self, u: jnp.ndarray, v: jnp.ndarray) -> jnp.ndarray:
-        orbitals = self._cf_orbitals(u, v)
-        signs, logdets = jnp.linalg.slogdet(orbitals)
-        logmax = jnp.max(logdets)
-        return jnp.log(jnp.sum(signs * jnp.exp(logdets - logmax))) + logmax
+    def _evaluate_from_spinor(
+        self, u: jnp.ndarray, v: jnp.ndarray
+    ) -> ComplexLogDetOutput:
+        orbitals = self._cf_orbitals(u, v)[None, ...]
+        return self.logdet_layer(orbitals)
 
     def _full_orbitals(self, u: jnp.ndarray, v: jnp.ndarray) -> jnp.ndarray:
         harmonics = lll_monopole_harmonics(u, v, self.Q1)

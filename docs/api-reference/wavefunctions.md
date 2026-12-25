@@ -85,6 +85,7 @@ For choosing and tuning built-in architectures, see <project:../guide/wavefuncti
    :members:
 .. autoclass:: jaqmc.wavefunction.output.orbital.SplitChannelDense
    :members:
+.. autofunction:: jaqmc.wavefunction.output.orbital.approx_equal_det_init
 .. autoclass:: jaqmc.wavefunction.output.envelope.Envelope
    :members:
 .. autoclass:: jaqmc.wavefunction.output.envelope.EnvelopeType

@@ -1188,6 +1188,41 @@ def test_robust_sr_runs_without_error(with_jit, cfg):
     chex.assert_trees_all_equal_shapes(params, new_params)
 
 
+@pytest.mark.parametrize("spring_mu", [None, 0.9])
+def test_scale_by_fisher_inverse_momentum_grads_projects_null_space(spring_mu):
+    """`momentum_grads` keeps null-space modes at unit scale and projects stiff ones."""
+
+    # Linear model: log_psi(params, x) = params["a"] * x.
+    # Parameter "b" does not affect log_psi, so it spans the exact score null space.
+    def log_psi(params, x):
+        return params["a"] * x
+
+    params = {"a": jnp.array(1.0), "b": jnp.array(2.0)}
+    samples = jnp.array([-1.0, 1.0, -1.0, 1.0])
+    zero_grads = jax.tree.map(jnp.zeros_like, params)
+    mom_grads = {"a": jnp.array(3.0), "b": jnp.array(4.0)}
+    damping = 1e-3
+
+    tx = scale_by_fisher_inverse(
+        log_psi,
+        damping=damping,
+        robust_gamma="sqrt",
+        spring_mu=spring_mu,
+        march_beta=None,
+    )
+    state = tx.init(params)
+    updates, _ = tx.update(
+        zero_grads, state, params, data=samples, momentum_grads=mom_grads
+    )
+
+    # Null-space parameter "b": unit scale (1.0), NOT gamma = 1 / sqrt(damping).
+    np.testing.assert_allclose(updates["b"], 4.0, rtol=1e-6)
+    # Stiff parameter "a": score O has O^T O = 1.0, so (I - O^T (O O^T + lam I)^{-1} O)
+    # scales by lam / (1 + lam).
+    expected_a = 3.0 * damping / (1.0 + damping)
+    np.testing.assert_allclose(updates["a"], expected_a, rtol=1e-4, atol=1e-6)
+
+
 @pytest.mark.parametrize("num_chunks", [None, 3])
 @pytest.mark.parametrize(
     ("dtype", "use_x64", "dot_prec"),

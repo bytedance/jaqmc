@@ -3,9 +3,10 @@
 
 r"""Shared VMC loss and covariance-gradient helpers.
 
-Provides :func:`loss_term` and :class:`LossGrad` used by estimators and
-:class:`~jaqmc.workflow.stage.vmc.VMCWorkStage` to compute VMC parameter
-gradients. For a Hermitian operator :math:`\hat{\mathcal{O}}` with local value
+Provides :func:`loss_term`, :func:`direct_loss_term`, and :class:`LossGrad`
+used by estimators and :class:`~jaqmc.workflow.stage.vmc.VMCWorkStage` to
+compute VMC parameter gradients. For a Hermitian operator
+:math:`\hat{\mathcal{O}}` with local value
 :math:`\mathcal{O}_L = \hat{\mathcal{O}}\psi_\theta / \psi_\theta`,
 
 .. math::
@@ -42,11 +43,13 @@ Note:
     gradient accumulation requires separate handling.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from functools import partial, reduce
 from typing import Any, Literal
 
 import jax
+import optax
 from jax import numpy as jnp
 
 from jaqmc.array_types import Params, PRNGKey
@@ -59,7 +62,24 @@ from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.wiring import runtime_dep
 from jaqmc.wavefunction.base import NumericWavefunctionEvaluate
 
-__all__ = ["LossGrad", "loss_term"]
+__all__ = ["LossGrad", "direct_loss_term", "loss_term"]
+
+SRMode = Literal["fisher", "null_space"]
+
+
+@partial(
+    jax.tree_util.register_dataclass,
+    data_fields=["loss", "dloss_dlogpsi", "direct_grad"],
+    meta_fields=["sr_mode"],
+)
+@dataclass(frozen=True)
+class _LossTerm:
+    """Internal JAX pytree payload passed to :class:`LossGrad`."""
+
+    loss: jnp.ndarray
+    dloss_dlogpsi: jnp.ndarray | None = None
+    direct_grad: Params | None = None
+    sr_mode: SRMode = "fisher"
 
 
 def loss_term(
@@ -89,9 +109,9 @@ def loss_term(
             ``evaluate_batch`` rather than ``evaluate_single_walker``.
 
     Returns:
-        Dictionary with ``aux:loss:{tag}``, ``aux:dloss_dlogpsi:{tag}``, and
-        (when ``direct_grad`` is provided) ``aux:direct_grad:{tag}``, or an
-        empty dict when ``weight`` is zero or ``None``.
+        Dictionary with an auxiliary ``aux:loss_term:{tag}`` payload consumed
+        by :class:`LossGrad`, or an empty dict when ``weight`` is zero or
+        ``None``.
     """
     if not weight:
         return {}
@@ -104,30 +124,172 @@ def loss_term(
         loss = jnp.where(jnp.isnan(real_local), jnp.nan, weight * loss_fn(mean_local))
         grad_scale = weight * jax.grad(loss_fn)(mean_local)
 
-    out: dict[str, Any] = {
-        f"aux:loss:{tag}": loss,
-        f"aux:dloss_dlogpsi:{tag}": grad_scale * local_val,
-    }
-    if direct_grad is not None:
-        out[f"aux:direct_grad:{tag}"] = jax.tree.map(
-            lambda x: grad_scale * x, direct_grad
+    scaled_direct = (
+        jax.tree.map(lambda x: grad_scale * x, direct_grad)
+        if direct_grad is not None
+        else None
+    )
+    return {
+        f"aux:loss_term:{tag}": _LossTerm(
+            loss=loss,
+            dloss_dlogpsi=grad_scale * local_val,
+            direct_grad=scaled_direct,
         )
-    return out
+    }
+
+
+def direct_loss_term(
+    tag: str,
+    loss: jnp.ndarray,
+    grad: Params,
+    *,
+    weight: float | None = 1.0,
+    sr_mode: SRMode = "fisher",
+) -> dict[str, Any]:
+    r"""Build a direct-gradient-only auxiliary loss-term entry for :class:`LossGrad`.
+
+    Unlike :func:`loss_term`, this omits the score-function covariance term
+    (:math:`\nabla_\theta \log\psi`), differentiating only at fixed walker
+    positions (for example in orbital pretraining or
+    :class:`~jaqmc.estimator.det_balance.DeterminantBalance`). Place the
+    returned dictionary in
+    :attr:`EstimatorStats.local <jaqmc.estimator.EstimatorStats.local>` for
+    per-walker values or in
+    :attr:`EstimatorStats.step_reduced <jaqmc.estimator.EstimatorStats.step_reduced>`
+    for already-reduced batch values.
+
+    Args:
+        tag: Identifier for this loss term (reported under ``loss:{tag}``).
+        loss: Loss value (per-walker or globally reduced).
+        grad: Parameter gradient pytree (scaled automatically by ``weight``).
+        weight: Multiplier applied to ``loss`` and ``grad``. ``0.0`` or
+            ``None`` disables gradient computation for this term.
+        sr_mode: How :class:`~jaqmc.optimizer.sr.SROptimizer` handles ``grad``.
+            ``"fisher"`` (default) preconditions it through the robust SR
+            operator; ``"null_space"`` projects it into the score null space
+            scaled by the diagonal metric rather than amplifying it through
+            the Fisher inverse.
+
+    Returns:
+        Dictionary with an auxiliary ``aux:loss_term:{tag}`` payload consumed
+        by :class:`LossGrad`, or an empty dict when ``weight`` is zero or
+        ``None``.
+    """
+    if not weight:
+        return {}
+    return {
+        f"aux:loss_term:{tag}": _LossTerm(
+            loss=weight * jnp.real(loss),
+            direct_grad=jax.tree.map(lambda x: weight * x, grad),
+            sr_mode=sr_mode,
+        )
+    }
+
+
+def _extract_loss_terms(
+    prev_stats: EstimatorStats,
+) -> tuple[dict[str, _LossTerm], dict[str, _LossTerm]]:
+    """Extract and validate ``aux:loss_term:*`` entries.
+
+    Returns:
+        Tuple ``(local_terms, reduced_terms)`` mapping tag names to
+        :class:`_LossTerm` payloads.
+
+    Raises:
+        ValueError: If a tag appears in both ``local`` and ``step_reduced``, or
+            if a ``step_reduced`` term carries a non-``None`` ``dloss_dlogpsi``.
+    """
+    local_terms: dict[str, _LossTerm] = {
+        k.removeprefix("aux:loss_term:"): v
+        for k, v in prev_stats.local.items()
+        if k.startswith("aux:loss_term:")
+    }
+    reduced_terms: dict[str, _LossTerm] = {
+        k.removeprefix("aux:loss_term:"): v
+        for k, v in prev_stats.step_reduced.items()
+        if k.startswith("aux:loss_term:")
+    }
+    if overlap := local_terms.keys() & reduced_terms.keys():
+        raise ValueError(
+            "Duplicate loss term tag(s) in both local and step_reduced: "
+            f"{sorted(overlap)}."
+        )
+    for tag, term in reduced_terms.items():
+        if term.dloss_dlogpsi is not None:
+            raise ValueError(
+                f"Loss term {tag!r} in step_reduced cannot carry per-walker "
+                "dloss_dlogpsi; place loss_term(...) outputs in "
+                "EstimatorStats.local."
+            )
+    return local_terms, reduced_terms
+
+
+def _add_trees(*trees: Params | None) -> Params | None:
+    present = [t for t in trees if t is not None]
+    if not present:
+        return None
+    return present[0] if len(present) == 1 else optax.tree.add(*present)
+
+
+def _collect_direct_grads(
+    terms: Iterable[_LossTerm],
+    *,
+    separate_momentum: bool,
+    keep: jnp.ndarray | None = None,
+    n_valid: jnp.ndarray | None = None,
+) -> tuple[Params | None, Params | None]:
+    """Sum direct gradients by SR mode, optionally masking and reducing walkers.
+
+    Returns:
+        Tuple ``(fisher_grad, momentum_grad)`` of summed parameter-gradient
+        pytrees (or ``None`` when no term contributes to that slot).
+    """
+    fisher: list[Params] = []
+    momentum: list[Params] = []
+    for term in terms:
+        if term.direct_grad is None:
+            continue
+        if separate_momentum and term.sr_mode == "null_space":
+            momentum.append(term.direct_grad)
+        else:
+            fisher.append(term.direct_grad)
+
+    def _reduce(grads: list[Params]) -> Params | None:
+        total = _add_trees(*grads)
+        if total is None or keep is None:
+            return total
+        assert n_valid is not None
+        # Only mask walkers by observable validity/clipping (keep); do not mask
+        # NaNs in direct_grad itself so wavefunction gradient NaNs propagate.
+        local_mean = jax.tree.map(
+            lambda x: (
+                jnp.sum(jnp.where(match_first_axis_of(keep, x), x, 0.0), axis=0)
+                / n_valid
+            ),
+            total,
+        )
+        return parallel_jax.psum(local_mean)
+
+    return _reduce(fisher), _reduce(momentum)
 
 
 @configurable_dataclass
 class LossGrad[DataT: Data](Estimator[DataT]):
-    r"""Assemble ``aux:loss:*``, ``aux:dloss_dlogpsi:*``, and ``aux:direct_grad:*``.
+    r"""Assemble :func:`loss_term` and :func:`direct_loss_term` entries.
 
-    Reads per-walker ``aux:loss:*``, ``aux:dloss_dlogpsi:*``, and
-    ``aux:direct_grad:*`` from ``prev_stats.local`` as well as globally
-    reduced ``aux:loss:*`` and ``aux:direct_grad:*`` from
-    ``prev_stats.step_reduced``. Sums all ``aux:dloss_dlogpsi:*`` terms into
-    one effective local Hamiltonian, clips and centers it over valid walkers,
-    contracts the centered sensitivity vector with :math:`\nabla_\theta\log\psi`
-    in a single batched :func:`jax.vjp` backward pass, reduces device-local
-    contributions across walkers and devices, and adds any step-reduced losses
-    and direct gradients.
+    Reads ``aux:loss_term:*`` entries from ``prev_stats.local`` (per-walker)
+    and ``prev_stats.step_reduced`` (already globally reduced). Sums all
+    per-walker ``dloss_dlogpsi`` terms into one effective local Hamiltonian,
+    clips and centers it over valid walkers, contracts the centered sensitivity
+    vector with :math:`\nabla_\theta\log\psi` in a single batched
+    :func:`jax.vjp` backward pass, reduces device-local contributions across
+    walkers and devices, and adds any step-reduced losses and direct gradients.
+
+    In ``mode="sr"``, direct gradients with ``sr_mode="null_space"`` are
+    returned separately under ``momentum_grads`` so
+    :class:`~jaqmc.optimizer.sr.SROptimizer` can project them into the score
+    null space rather than amplifying their null-space components through
+    the Fisher inverse. In ``mode="standard"``, they are folded into ``grads``.
 
     Args:
         wavefunction_precision: Wavefunction-defined precision mode passed to
@@ -191,21 +353,14 @@ class LossGrad[DataT: Data](Estimator[DataT]):
         rngs: PRNGKey,
     ) -> tuple[EstimatorStats, None]:
         del rngs
-        local_losses = {
-            k.removeprefix("aux:"): v
-            for k, v in prev_stats.local.items()
-            if k.startswith("aux:loss:")
-        }
-        reduced_losses = {
-            k.removeprefix("aux:"): v
-            for k, v in prev_stats.step_reduced.items()
-            if k.startswith("aux:loss:")
-        }
-        if not local_losses and not reduced_losses:
+        local_terms, reduced_terms = _extract_loss_terms(prev_stats)
+        if not local_terms and not reduced_terms:
             return EstimatorStats(), state
 
         dloss_terms = [
-            v for k, v in prev_stats.local.items() if k.startswith("aux:dloss_dlogpsi:")
+            term.dloss_dlogpsi
+            for term in local_terms.values()
+            if term.dloss_dlogpsi is not None
         ]
         if dloss_terms:
             total_dloss = reduce(jnp.add, dloss_terms)
@@ -215,8 +370,8 @@ class LossGrad[DataT: Data](Estimator[DataT]):
             valid = ~jnp.isnan(clipped)
             # In IEEE-754, NaN == NaN is False, so keep is False for both NaN
             # walkers and clipped outlier walkers.
-            keep = clipped == total_dloss
-            n_valid = parallel_jax.psum(jnp.sum(valid))
+            keep: jnp.ndarray | None = clipped == total_dloss
+            n_valid: jnp.ndarray | None = parallel_jax.psum(jnp.sum(valid))
             # Two-pass centering: shifting by the initial mean cancels large
             # constant offsets (e.g. heavy-atom total energies) before
             # computing the residual mean, avoiding float32 ULP bias in
@@ -226,8 +381,10 @@ class LossGrad[DataT: Data](Estimator[DataT]):
             dloss_dlogpsi: jnp.ndarray | None = jnp.where(
                 valid, 2.0 * centered / n_valid, 0.0
             )
-        elif local_losses:
-            valid = keep = ~jnp.isnan(reduce(jnp.add, local_losses.values()))
+        elif local_terms:
+            valid = keep = ~jnp.isnan(
+                reduce(jnp.add, (term.loss for term in local_terms.values()))
+            )
             n_valid = parallel_jax.psum(jnp.sum(valid))
             dloss_dlogpsi = None
         else:
@@ -235,55 +392,31 @@ class LossGrad[DataT: Data](Estimator[DataT]):
             n_valid = None
             dloss_dlogpsi = None
 
-        local_direct_terms = [
-            v for k, v in prev_stats.local.items() if k.startswith("aux:direct_grad:")
-        ]
-        reduced_direct_terms = [
-            v
-            for k, v in prev_stats.step_reduced.items()
-            if k.startswith("aux:direct_grad:")
-        ]
-        local_grads: Params | None = None
-        if local_direct_terms:
-            if keep is None or n_valid is None:
-                keep = jnp.ones(batched_data.batch_size, dtype=bool)
-                n_valid = parallel_jax.psum(jnp.sum(keep))
-            total_direct = reduce(
-                lambda a, b: jax.tree.map(jnp.add, a, b), local_direct_terms
-            )
-            # Only mask walkers by observable validity/clipping (keep); do not
-            # mask NaNs in direct_grad itself so wavefunction gradient NaNs
-            # propagate and abort training.
-            local_grads = jax.tree.map(
-                lambda x: (
-                    jnp.sum(jnp.where(match_first_axis_of(keep, x), x, 0.0), axis=0)
-                    / n_valid
-                ),
-                total_direct,
-            )
-
-        if self.mode != "sr" and dloss_dlogpsi is not None:
-            vjp_grads = self._vjp_log_psi(params, batched_data, dloss_dlogpsi)
-            local_grads = (
-                vjp_grads
-                if local_grads is None
-                else jax.tree.map(jnp.add, local_grads, vjp_grads)
-            )
-
-        grads = (
-            parallel_jax.psum(local_grads)
-            if local_grads is not None
-            else jax.tree.map(jnp.zeros_like, params)
+        local_grad, local_momentum = _collect_direct_grads(
+            local_terms.values(),
+            separate_momentum=self.mode == "sr",
+            keep=keep,
+            n_valid=n_valid,
         )
-        if reduced_direct_terms:
-            total_reduced_direct = reduce(
-                lambda a, b: jax.tree.map(jnp.add, a, b), reduced_direct_terms
-            )
-            grads = jax.tree.map(jnp.add, grads, total_reduced_direct)
+        reduced_grad, reduced_momentum = _collect_direct_grads(
+            reduced_terms.values(),
+            separate_momentum=self.mode == "sr",
+        )
+        vjp_grad = (
+            parallel_jax.psum(self._vjp_log_psi(params, batched_data, dloss_dlogpsi))
+            if self.mode != "sr" and dloss_dlogpsi is not None
+            else None
+        )
+        grads = _add_trees(local_grad, reduced_grad, vjp_grad)
+        if grads is None:
+            grads = jax.tree.map(jnp.zeros_like, params)
 
         losses = {
-            **{k: parallel_jax.pnanmean(v) for k, v in local_losses.items()},
-            **reduced_losses,
+            **{
+                f"loss:{tag}": parallel_jax.pnanmean(term.loss)
+                for tag, term in local_terms.items()
+            },
+            **{f"loss:{tag}": term.loss for tag, term in reduced_terms.items()},
         }
         out: dict[str, Any] = {
             **losses,
@@ -292,6 +425,9 @@ class LossGrad[DataT: Data](Estimator[DataT]):
         }
         if self.mode == "sr":
             out["dloss_dlogpsi"] = dloss_dlogpsi
+            momentum_grads = _add_trees(local_momentum, reduced_momentum)
+            if momentum_grads is not None:
+                out["momentum_grads"] = momentum_grads
         return EstimatorStats(step_reduced=out), state
 
     def finalize_stats(

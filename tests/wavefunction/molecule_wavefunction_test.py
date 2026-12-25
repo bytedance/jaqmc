@@ -656,3 +656,31 @@ class TestCuspCondition:
         assert jnp.isclose(avg_deriv, expected_cusp, atol=0.1), (
             f"Expected cusp ~{expected_cusp}, got {avg_deriv}"
         )
+
+
+@pytest.mark.parametrize(
+    ("wf_cls", "wf_kwargs"),
+    [
+        (
+            FermiNetWavefunction,
+            {**TINY_FERMINET_KWARGS, "ndets": 8, "det_init_spread": 1e-3},
+        ),
+        (
+            LapNetWavefunction,
+            {**TINY_LAPNET_KWARGS, "ndets": 8, "det_init_spread": 1e-3},
+        ),
+        (
+            PsiformerWavefunction,
+            {**TINY_PSIFORMER_KWARGS, "ndets": 8, "det_init_spread": 1e-3},
+        ),
+    ],
+    ids=["ferminet", "lapnet", "psiformer"],
+)
+def test_wavefunction_initial_determinants_are_balanced(wf_cls, wf_kwargs):
+    """Molecule wavefunctions start balanced when det_init_spread is small."""
+    wf = wf_cls(nspins=(2, 2), **wf_kwargs)
+    data = make_test_data((2, 2), jax.random.key(0))
+    params = wf.init_params(data, jax.random.key(2))
+    out = wf.evaluate(params, data)
+    probs = jax.nn.softmax(out["abs_logdets"])
+    np.testing.assert_allclose(probs, jnp.full((8,), 1.0 / 8.0), atol=1e-2)

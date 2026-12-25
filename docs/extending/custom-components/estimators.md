@@ -460,7 +460,8 @@ optional arguments are available:
   directly (as in {class}`~jaqmc.estimator.spin.SpinSquared`). Full-batch
   estimators that differentiate a batch-averaged loss directly (such as
   {class}`~jaqmc.utils.atomic.PretrainLossEstimator`) can instead pass
-  already-reduced `aux:loss:*` and `aux:direct_grad:*` entries via
+  already-reduced direct-gradient terms via
+  {func}`~jaqmc.estimator.loss_grad.direct_loss_term` in
   {class}`~jaqmc.estimator.EstimatorStats` (`step_reduced`), which
   {class}`~jaqmc.estimator.loss_grad.LossGrad` adds directly to the total loss
   and gradients.

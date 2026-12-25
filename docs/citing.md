@@ -83,6 +83,11 @@ The PH theory and reference data come from Bennett et al. (2022) and Ichibha et 
 ```
 ````
 
+````{dropdown} Determinant balancing (enabled by default in training workflows)
+```{bibtex} foster_orbformer_2026
+```
+````
+
 ````{dropdown} Spin penalty
 ```{bibtex} li_spin_penalty_2024
 ```

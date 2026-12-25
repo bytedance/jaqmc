@@ -7,6 +7,8 @@ import numpy as np
 from jax import numpy as jnp
 from scipy import special as ss
 
+from jaqmc.wavefunction.output.logdet import ComplexLogDetOutput, LogDet
+
 from .base import HallWavefunction
 
 __all__ = ["Free"]
@@ -79,9 +81,10 @@ class Free(HallWavefunction):
                 ell += 1
                 m = ell
         self.orbital_fns = orbitals
+        self.logdet_layer = LogDet()
 
-    def _logpsi_from_spinor(self, u: jnp.ndarray, v: jnp.ndarray) -> jnp.ndarray:
-        orbitals = jnp.stack([orbital(u, v) for orbital in self.orbital_fns])
-        signs, logdets = jnp.linalg.slogdet(orbitals)
-        logmax = jnp.max(logdets)
-        return jnp.log(jnp.sum(signs * jnp.exp(logdets - logmax))) + logmax
+    def _evaluate_from_spinor(
+        self, u: jnp.ndarray, v: jnp.ndarray
+    ) -> ComplexLogDetOutput:
+        orbitals = jnp.stack([orbital(u, v) for orbital in self.orbital_fns])[None, ...]
+        return self.logdet_layer(orbitals)

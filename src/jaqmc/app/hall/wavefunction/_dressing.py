@@ -16,6 +16,7 @@ from jax.typing import DTypeLike
 
 from jaqmc import citations
 from jaqmc.utils.config import configurable_dataclass
+from jaqmc.wavefunction.output.orbital import approx_equal_det_init
 
 from ._pair_factor import log_pair_factor
 
@@ -91,6 +92,7 @@ class Dressing(nn.Module):
     config: DressingConfig
     ndets: int
     dtype: DTypeLike | None = None
+    det_init_spread: float = 1.0
 
     @nn.compact
     def __call__(
@@ -126,12 +128,21 @@ class Dressing(nn.Module):
     def _readout(self, h_one: jnp.ndarray, shape: tuple[int, ...]) -> jnp.ndarray:
         """Return a zero-initialized complex readout with shape ``(nelec, *shape)``."""
         h_in = h_one if self.dtype is None else h_one.astype(self.dtype)
-        out = nn.DenseGeneral(
-            features=(*shape, 2),
-            dtype=self.dtype,
-            kernel_init=nn.initializers.lecun_normal()
+        features = (*shape, 2)
+        kernel_init = (
+            approx_equal_det_init(
+                self.det_init_spread,
+                nn.initializers.lecun_normal(),
+                det_axis=1,
+                unflatten_shape=(-1, *features),
+            )
             if self.config.random_init
-            else nn.initializers.zeros,
+            else nn.initializers.zeros
+        )
+        out = nn.DenseGeneral(
+            features=features,
+            dtype=self.dtype,
+            kernel_init=kernel_init,
             bias_init=nn.initializers.zeros,
         )(h_in)
         if self.dtype is not None:
@@ -152,13 +163,16 @@ class Dressing(nn.Module):
         """
         z = jnp.stack((u, v), axis=-1)
         if self.config.conditioning == "constant":
-            matrix_real = self.param(
-                "matrix_real",
-                nn.initializers.normal(stddev=1.0)
+            real_init = (
+                approx_equal_det_init(
+                    self.det_init_spread,
+                    nn.initializers.normal(stddev=1.0),
+                    det_axis=0,
+                )
                 if self.config.random_init
-                else nn.initializers.constant(PAIR_SPINOR_MATRIX),
-                (*shape, 2, 2),
+                else nn.initializers.constant(PAIR_SPINOR_MATRIX)
             )
+            matrix_real = self.param("matrix_real", real_init, (*shape, 2, 2))
             matrix_imag = self.param(
                 "matrix_imag", nn.initializers.zeros, (*shape, 2, 2)
             )

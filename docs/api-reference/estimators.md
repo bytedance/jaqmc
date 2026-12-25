@@ -97,6 +97,12 @@ API reference for built-in estimators. For physics background and derivations, s
 .. autoclass:: jaqmc.estimator.spin.SpinSquared
 ```
 
+### Determinant balance
+
+```{eval-rst}
+.. autoclass:: jaqmc.estimator.det_balance.DeterminantBalance
+```
+
 ### Overlap
 
 ```{eval-rst}
@@ -129,6 +135,7 @@ API reference for built-in estimators. For physics background and derivations, s
 .. py:module:: jaqmc.estimator.loss_grad
 
 .. autofunction:: jaqmc.estimator.loss_grad.loss_term
+.. autofunction:: jaqmc.estimator.loss_grad.direct_loss_term
 .. autoclass:: jaqmc.estimator.loss_grad.LossGrad
    :members:
 ```
