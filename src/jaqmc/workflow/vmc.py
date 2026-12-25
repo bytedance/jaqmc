@@ -84,8 +84,12 @@ class VMCPretrainConfig:
     """
 
     run: VMCWorkStageConfig = field(default_factory=VMCWorkStageConfig)
+    # Shorter Adam decay rates than Optax's (0.9, 0.999): lower b2 lets the
+    # large initial core-orbital gradient spike decay instead of shrinking
+    # subsequent valence/angular steps, and lower b1 damps loss oscillations
+    # coupled with MCMC walker drift.
     optim: Annotated[OptimizerLike, ModuleConfig(package="jaqmc.optimizer")] = field(
-        default_factory=lambda: adam(learning_rate=Constant(rate=3e-4))
+        default_factory=lambda: adam(learning_rate=Constant(rate=3e-4), b1=0.8, b2=0.95)
     )
     writers: WriterMap = field(default_factory=stage_writers)
 
