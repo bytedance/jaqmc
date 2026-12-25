@@ -1,18 +1,21 @@
 # Estimators
 
-API reference for built-in estimators. For background, formulas, and configuration guidance, see the <project:/guide/estimators/index.md>.
+API reference for built-in estimators. For physics background and derivations, see <project:/guide/estimators/index.md>. For writing and registering custom estimators, see <project:/extending/custom-components/estimators.md>.
 
 ## Base classes
 
 ```{eval-rst}
+.. autoclass:: jaqmc.estimator.EstimatorStats
+   :members:
+
 .. autoclass:: jaqmc.estimator.Estimator
-   :members: init, evaluate_batch_walkers, reduce, finalize_stats, finalize_state
+   :members: init, evaluate_batch, finalize_stats, finalize_state
 
 .. autoclass:: jaqmc.estimator.PerWalkerEstimator
-   :members: evaluate_single_walker, evaluate_batch_walkers
+   :members: evaluate_single_walker, reduce, evaluate_batch
 
 .. autoclass:: jaqmc.estimator.histogram.HistogramEstimator
-   :members: _histogram_spec, extract, _weights, init, evaluate_batch_walkers, finalize_state
+   :members: _histogram_spec, extract, _weights, init, evaluate_batch, finalize_state
 
 .. autoclass:: jaqmc.estimator.EstimatorCollection
    :members: is_enabled, set_enabled

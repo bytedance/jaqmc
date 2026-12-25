@@ -13,10 +13,11 @@ penalty loss term.
 
 ## Make It Configurable
 
-{class}`~jaqmc.estimator.base.PerWalkerEstimator` is the base class for
+{class}`~jaqmc.estimator.PerWalkerEstimator` is the base class for
 single-walker estimators whose settings can be adjusted from YAML. Subclasses
 implement `evaluate_single_walker`, and `PerWalkerEstimator` provides the
-batched `evaluate_batch_walkers` implementation.
+batched `evaluate_batch` implementation that vmaps over walkers and reduces
+per-walker outputs via `reduce`.
 
 ```python
 from dataclasses import field
@@ -37,8 +38,8 @@ class DipoleEstimator(PerWalkerEstimator):
 
     reference_point: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
 
-    def evaluate_single_walker(self, params, data, prev_walker_stats, state, rngs):
-        del params, prev_walker_stats, rngs
+    def evaluate_single_walker(self, params, data, prev_stats, state, rngs):
+        del params, prev_stats, rngs
         ref = jnp.array(self.reference_point)
         dipole = -jnp.sum(data.electrons - ref, axis=0)
         return {
@@ -47,6 +48,12 @@ class DipoleEstimator(PerWalkerEstimator):
             "dipole_z": dipole[2],
         }, state
 ```
+
+`evaluate_single_walker` receives the wavefunction `params`, one walker's
+`data`, upstream estimator outputs in `prev_stats` (an
+{class}`~jaqmc.estimator.EstimatorStats`), the estimator `state`, and a PRNG
+key `rngs`. It returns `(local_stats, state)`, and `PerWalkerEstimator.reduce`
+computes the per-step mean and variance across walkers by default.
 
 Now `reference_point` is a config field. It appears in `--dry-run` output and
 users can override it in YAML when their workflow declares this estimator:
@@ -69,7 +76,7 @@ estimators:
 ```
 
 That knob is specific to the local-vmap path. Estimators that implement their
-own full-batch `evaluate_batch_walkers` do not inherit it, because JaQMC cannot know how
+own full-batch `evaluate_batch` do not inherit it, because JaQMC cannot know how
 to split their batch logic safely.
 
 ## Add Runtime Dependencies
@@ -114,8 +121,8 @@ class DipoleEstimator(PerWalkerEstimator):
     atom_charges: Any = runtime_dep()
     atom_positions: Any = runtime_dep()
 
-    def evaluate_single_walker(self, params, data, prev_walker_stats, state, rngs):
-        del params, prev_walker_stats, rngs
+    def evaluate_single_walker(self, params, data, prev_stats, state, rngs):
+        del params, prev_stats, rngs
         ref = jnp.array(self.reference_point)
         elec = -jnp.sum(data.electrons - ref, axis=0)
         nuc = jnp.sum(self.atom_charges[:, None] * (self.atom_positions - ref), axis=0)
@@ -171,35 +178,37 @@ estimators:
     reference_point: [1.0, 0.0, 0.0]
 ```
 
-If a runtime dependency raises an attribute error, check where the estimator is
-wired. Values declared with `runtime_dep()` are intentionally absent from YAML,
-so the workflow needs to provide them with `wire(...)` before the estimator is
-used.
+If a runtime dependency is missing (`ValueError` from `wire(...)`) or still holds the `UNSET` sentinel at runtime, check where the estimator is wired. Values declared with `runtime_dep()` are intentionally absent from YAML, so the workflow needs to provide them with `wire(...)` before the estimator is used.
 
 ## Use Full-Batch Evaluation When Needed
 
-The patterns above hand each call a single walker's `Data`; JaQMC still applies
-those values across the full walker batch. Some observables are more natural
-when the implementation can see the leading batch axis in one go: histograms,
-pair-correlation accumulators, and stateful evaluation summaries are typical
-examples. For those cases, inherit directly from
-{class}`~jaqmc.estimator.base.Estimator` and implement `evaluate_batch_walkers`.
+The patterns above hand each call a single walker's `Data`. Some observables
+are more natural when the implementation can see the leading batch axis in one
+go, such as histograms, pair-correlation accumulators, and stateful evaluation
+summaries. For those cases, inherit directly from
+{class}`~jaqmc.estimator.Estimator` and implement `evaluate_batch`.
 
-The method receives
-{class}`~jaqmc.data.BatchedData`, so fields listed in
-`batched_data.fields_with_batch` already carry the leading walker axis. On
-multiple devices, that axis holds only the current device's shard of walkers,
-while plain-array estimator state is replicated on every device. Any reduction
-over the walker axis is therefore local to one device, and a result that feeds
-replicated state needs a cross-device collective from `jaqmc.utils.parallel_jax`,
-such as {func}`~jaqmc.utils.parallel_jax.psum` for totals or
-{func}`~jaqmc.utils.parallel_jax.pmean` for averages, so the state stays
-identical on every device.
+`evaluate_batch` receives {class}`~jaqmc.data.BatchedData` and returns a tuple
+`(stats, state)`, where `stats` is an {class}`~jaqmc.estimator.EstimatorStats`
+with two optional dictionaries: `local` (per-walker arrays with a leading walker
+axis) and `step_reduced` (globally reduced per-step statistics written to logs
+and passed to `finalize_stats`). State-only estimators like the histogram below
+return an empty `EstimatorStats()`.
+
+Fields listed in `batched_data.fields_with_batch` already carry the leading
+walker axis. On multiple devices, that axis holds only the current device's
+shard of walkers, while plain-array estimator state is replicated on every
+device. Any reduction over the walker axis is therefore local to one device, and
+a result that feeds replicated state or `step_reduced` needs a cross-device
+collective from `jaqmc.utils.parallel_jax`, such as
+{func}`~jaqmc.utils.parallel_jax.psum` for totals or
+{func}`~jaqmc.utils.parallel_jax.pmean` for averages, so every device holds the
+same value.
 
 ```python
 from jax import numpy as jnp
 
-from jaqmc.estimator import Estimator
+from jaqmc.estimator import Estimator, EstimatorStats
 from jaqmc.utils import parallel_jax
 from jaqmc.utils.config import configurable_dataclass
 
@@ -220,18 +229,12 @@ class RadiusHistogram(Estimator):
         del data, rngs
         return jnp.zeros(self.bins)
 
-    def evaluate_batch_walkers(
-        self, params, batched_data, prev_walker_stats, state, rngs
-    ):
-        del params, prev_walker_stats, rngs
+    def evaluate_batch(self, params, batched_data, prev_stats, state, rngs):
+        del params, prev_stats, rngs
         electrons = batched_data.data.electrons
         radii = jnp.linalg.norm(electrons, axis=-1).reshape(-1)
         counts = jnp.histogram(radii, self.bins, (0.0, self.max_radius))[0]
-        return {}, state + parallel_jax.psum(counts)
-
-    def reduce(self, walker_stats):
-        del walker_stats
-        return {}
+        return EstimatorStats(), state + parallel_jax.psum(counts)
 
     def finalize_state(self, state, *, n_steps):
         return {"radius_histogram": state, "radius_histogram:n_steps": n_steps}
@@ -239,14 +242,17 @@ class RadiusHistogram(Estimator):
 
 This estimator does not expose `vmap_chunk_size`, because it never calls the
 local-vmap implementation. If a full-batch estimator needs a memory-control
-option, make that option describe the estimator's own batching strategy.
+option, make that option describe the estimator's own batching strategy. For
+standard multi-dimensional histograms, subclass
+{class}`~jaqmc.estimator.histogram.HistogramEstimator` instead to get
+cross-device accumulation and Kahan summation built in.
 
 ## Choose the Right Interface
 
 The examples above are the two main patterns. The tables below are a quick
 way to pick an interface, see which lifecycle hooks you might override, and
-review two naming and ordering rules for the keys you publish and for how
-estimators see each other's outputs.
+review the key-naming and pipeline-ordering conventions for the keys you
+publish and for how estimators see each other's outputs.
 
 ### Which interface?
 
@@ -255,7 +261,7 @@ The choice comes down to what shape of data the estimator really needs:
 | Need | Use | Implement |
 |------|-----|-----------|
 | Single-walker calculation | `PerWalkerEstimator` | `evaluate_single_walker` |
-| Full-batch or state-accumulating calculation | `Estimator` | `evaluate_batch_walkers` |
+| Full-batch or state-accumulating calculation | `Estimator` | `evaluate_batch` |
 
 ### Lifecycle hooks
 
@@ -265,8 +271,8 @@ After you choose the interface, override only the methods your estimator needs:
 |--------|------------------|
 | `init(self, data, rngs)` | You need derived state before the first step, such as precomputed index arrays. |
 | `evaluate_single_walker` | You inherit from `PerWalkerEstimator` and compute one walker's values. |
-| `evaluate_batch_walkers` | You inherit from `Estimator` and need the whole walker batch at once. |
-| `reduce` | The default mean-with-variance is not appropriate. |
+| `evaluate_batch` | You inherit from `Estimator` and need the whole walker batch at once (returns `EstimatorStats`). |
+| `reduce` | You inherit from `PerWalkerEstimator` and the default mean-with-variance reduction of `local` outputs is not appropriate (custom overrides must reduce across devices, e.g. with `parallel_jax.pnanmean` or `jaqmc.estimator.base.mean_reduce`). |
 | `finalize_stats` | Final values require nonlinear combinations of step-level statistics. |
 | `finalize_state` | Final values come from accumulated estimator state. |
 
@@ -275,7 +281,7 @@ you need to implement.
 
 ### Keys and run order
 
-Two conventions matter for the keys you return and for cross-estimator use:
+Three conventions matter for the keys you return and for cross-estimator use:
 
 - **Energy prefix**: Keys starting with `energy:` (for example,
   `energy:kinetic` or `energy:potential`) are auto-summed by
@@ -284,11 +290,19 @@ Two conventions matter for the keys you return and for cross-estimator use:
   `loss_term` penalties. Use this prefix only for Hamiltonian energy terms, and
   use `loss_term` (see [Add a Penalty Loss Term](#custom-penalty-loss)) for
   non-energy penalties.
-- **Pipeline order**: Estimators run in the order their fields are declared in
-  the workflow's estimator collection; nested collections are expanded in
-  place. Each estimator receives `prev_walker_stats`, the per-walker values
-  from preceding estimators. If your estimator depends on another estimator's
-  output, declare its field after that estimator's field.
+- **Pipeline order and `prev_stats`**: Estimators run in the order their fields
+  are declared in the workflow's estimator collection, with nested collections
+  expanded in place. Each estimator receives `prev_stats`, an
+  {class}`~jaqmc.estimator.EstimatorStats` holding preceding estimators'
+  per-walker outputs in `prev_stats.local` (sliced to the current walker inside
+  `evaluate_single_walker`) and globally reduced per-step outputs in
+  `prev_stats.step_reduced` (broadcast across walkers). If your estimator
+  depends on another estimator's output, declare its field after that
+  estimator's field.
+- **Pipeline-internal `aux:` keys**: Prefix keys with `aux:` in either `local`
+  or `step_reduced` when passing intermediate values to downstream estimators
+  (such as `LossGrad`) without recording them in writers or passing them to
+  `finalize_stats`.
 
 ## End-to-End: Wire Your Estimator into a Real Run
 
@@ -393,7 +407,7 @@ wired into the run.
 During VMC training, any estimator can add a weighted term to the optimization
 objective via {func}`~jaqmc.estimator.loss_grad.loss_term`. Expose a
 `loss_weight` config field (default `0.0`) and merge `loss_term(...)` into the
-returned `walker_stats`:
+returned local statistics dict:
 
 ```python
 from jax import numpy as jnp
@@ -413,8 +427,8 @@ class ConfinementPenalty(PerWalkerEstimator):
 
     loss_weight: float = 0.0
 
-    def evaluate_single_walker(self, params, data, prev_walker_stats, state, rngs):
-        del params, prev_walker_stats, rngs
+    def evaluate_single_walker(self, params, data, prev_stats, state, rngs):
+        del params, prev_stats, rngs
         r2 = jnp.mean(jnp.sum(data.electrons**2, axis=-1))
         return {
             "mean_r2": r2,
@@ -437,14 +451,22 @@ optional arguments are available:
 
 - **`loss_fn`**: Wraps the batch mean in a scalar function such as
   `jnp.square` (used by {class}`~jaqmc.estimator.spin.SpinSquared`). Because it
-  averages across walkers, call `loss_term` in `evaluate_batch_walkers` rather
-  than `evaluate_single_walker`.
+  averages across walkers, call `loss_term` in `evaluate_batch` rather than
+  `evaluate_single_walker`. A `PerWalkerEstimator` can override
+  `evaluate_batch`, delegate to `super().evaluate_batch(...)`, and merge the
+  result into `stats.local`.
 - **`direct_grad`**: Adds an explicit per-walker parameter gradient when the
   operator depends on $\theta$, or when differentiating $\mathcal{O}_L$
-  directly (as in {class}`~jaqmc.estimator.spin.SpinSquared`).
+  directly (as in {class}`~jaqmc.estimator.spin.SpinSquared`). Full-batch
+  estimators that differentiate a batch-averaged loss directly (such as
+  {class}`~jaqmc.utils.atomic.PretrainLossEstimator`) can instead pass
+  already-reduced `aux:loss:*` and `aux:direct_grad:*` entries via
+  {class}`~jaqmc.estimator.EstimatorStats` (`step_reduced`), which
+  {class}`~jaqmc.estimator.loss_grad.LossGrad` adds directly to the total loss
+  and gradients.
 
 ## See Also
 
-- <project:/guide/estimators/index.md>: the full evaluation lifecycle
+- <project:/guide/estimators/index.md>: physics and derivations for built-in estimators
 - <project:/guide/estimators/loss-grad.md>: VMC gradient formulas, penalty terms, and outlier clipping
 - <project:/api-reference/estimators.md>: base class and built-in estimator API

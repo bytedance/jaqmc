@@ -10,7 +10,6 @@ Computes the local value of :math:`S^2` using the identity
    and implementation notes.
 """
 
-from collections.abc import Mapping
 from functools import partial
 from typing import Any, Literal
 
@@ -20,7 +19,7 @@ from jax import numpy as jnp
 from jaqmc import citations
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import BatchedData, Data
-from jaqmc.estimator.base import PerWalkerEstimator
+from jaqmc.estimator.base import EstimatorStats, PerWalkerEstimator
 from jaqmc.estimator.loss_grad import loss_term
 from jaqmc.utils import parallel_jax
 from jaqmc.utils.config import configurable_dataclass
@@ -119,37 +118,37 @@ class SpinSquared(PerWalkerEstimator):
         )
         return jnp.array(0) if self.mode == "single_electron" else None
 
-    def evaluate_batch_walkers(
+    def evaluate_batch(
         self,
         params: Params,
         batched_data: BatchedData[Any],
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: jnp.ndarray | None,
         rngs: PRNGKey,
-    ) -> tuple[dict[str, Any], jnp.ndarray | None]:
-        walker_stats, state = super().evaluate_batch_walkers(
-            params, batched_data, prev_walker_stats, state, rngs
+    ) -> tuple[EstimatorStats, jnp.ndarray | None]:
+        stats, state = super().evaluate_batch(
+            params, batched_data, prev_stats, state, rngs
         )
-        walker_stats.update(
+        stats.local.update(
             loss_term(
                 "spin_squared",
-                walker_stats["spin_squared"] - self._sz_term,
+                stats.local["spin_squared"] - self._sz_term,
                 weight=self.loss_weight,
-                direct_grad=walker_stats.pop("aux:grad_p_local", None),
+                direct_grad=stats.local.pop("aux:grad_p_local", None),
                 loss_fn=jnp.square,
             )
         )
-        return walker_stats, state
+        return stats, state
 
     def evaluate_single_walker(
         self,
         params: Params,
         data: Data,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: jnp.ndarray | None,
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], jnp.ndarray | None]:
-        del prev_walker_stats, rngs
+        del prev_stats, rngs
         next_state = state + 1 if state is not None else None
         if self._n_min == 0:
             return {"spin_squared": jnp.asarray(self._sz_term)}, next_state

@@ -10,6 +10,7 @@ from jax import numpy as jnp
 from jaqmc.app.hall.config import HallConfig
 from jaqmc.app.hall.data import HallData, data_init
 from jaqmc.app.hall.estimator.pair_correlation import PairCorrelation
+from jaqmc.estimator.base import EstimatorStats
 
 KEY = jax.random.key(0)
 
@@ -25,7 +26,7 @@ def test_weighted_sum_is_normalized():
     batched = data_init(HallConfig(nspins=(nelec, 0)), n_walkers, KEY)
     state = est.init(HallData(electrons=jnp.zeros((nelec, 2))), KEY)
     for _ in range(n_steps):
-        _, state = est.evaluate_batch_walkers({}, batched, {}, state, KEY)
+        _, state = est.evaluate_batch({}, batched, EstimatorStats(), state, KEY)
     g = state["histogram"] * 4 * bins / (jnp.pi * nelec**2 * n_walkers * n_steps)
     bin_centers = (jnp.arange(bins) + 0.5) * bin_width
     weighted_sum = jnp.sum(g * jnp.sin(bin_centers)) * bin_width

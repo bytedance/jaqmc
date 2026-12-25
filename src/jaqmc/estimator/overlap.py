@@ -30,7 +30,7 @@ from upath import UPath
 
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import BatchedData, Data
-from jaqmc.estimator.base import Estimator, mean_reduce
+from jaqmc.estimator.base import Estimator, EstimatorStats, mean_reduce
 from jaqmc.estimator.loss_grad import loss_term
 from jaqmc.sampler.base import SamplePlan, SamplerLike
 from jaqmc.utils import parallel_jax
@@ -228,26 +228,29 @@ class Overlap[RefT: ReferenceState](Estimator):
             for name, ref_cfg in self._active_states()
         }
 
-    def evaluate_batch_walkers(
+    def evaluate_batch(
         self,
         params: Params,
         batched_data: BatchedData[Any],
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: dict[str, dict[str, Any]],
         rngs: PRNGKey,
-    ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-        del prev_walker_stats
+    ) -> tuple[EstimatorStats, dict[str, dict[str, Any]]]:
+        del prev_stats
         active = self._active_states()
         if not active:
             zeros = jnp.zeros(batched_data.batch_size)
-            return {"overlap": zeros}, state
+            empty_local = {"overlap": zeros}
+            return EstimatorStats(
+                local=empty_local, step_reduced=mean_reduce(empty_local)
+            ), state
 
         phase_cur_x, log_cur_x = self._eval_batch(
             self.phase_logpsi, params, batched_data
         )
 
         new_state: dict[str, dict[str, Any]] = {}
-        walker_stats: dict[str, Any] = {}
+        local: dict[str, Any] = {}
         total_overlap = jnp.zeros(batched_data.batch_size)
 
         for name, ref_cfg in active:
@@ -287,15 +290,18 @@ class Overlap[RefT: ReferenceState](Estimator):
             phase_r = phase_ref_x * jnp.conj(phase_cur_x)
             p_local = mean_q_shifted * phase_r * jnp.exp(log_diff_r + m_q)
             tag = f"overlap:{name}"
-            walker_stats[tag] = p_local
+            local[tag] = p_local
             if self.loss_weight and ref_cfg.weight:
-                walker_stats.update(
+                local.update(
                     loss_term(tag, p_local, weight=self.loss_weight * ref_cfg.weight)
                 )
             total_overlap = total_overlap + p_local
 
-        walker_stats["overlap"] = total_overlap
-        return walker_stats, new_state
-
-    def reduce(self, walker_stats: Mapping[str, Any]) -> dict[str, Any]:
-        return mean_reduce(jax.tree.map(jnp.real, walker_stats))
+        local["overlap"] = total_overlap
+        reduced = mean_reduce(
+            jax.tree.map(
+                jnp.real,
+                {k: v for k, v in local.items() if not k.startswith("aux:")},
+            )
+        )
+        return EstimatorStats(local=local, step_reduced=reduced), new_state

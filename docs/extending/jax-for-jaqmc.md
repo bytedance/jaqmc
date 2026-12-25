@@ -11,12 +11,9 @@ Before diving into terminology, here's the core extension pattern you will use i
 ```python
 from jax import numpy as jnp
 
-from collections.abc import Mapping
-from typing import Any
-
 from jaqmc.app.molecule.data import MoleculeData
 from jaqmc.array_types import Params, PRNGKey
-from jaqmc.estimator import PerWalkerEstimator
+from jaqmc.estimator import EstimatorStats, PerWalkerEstimator
 
 
 class PotentialEnergy(PerWalkerEstimator):
@@ -24,11 +21,11 @@ class PotentialEnergy(PerWalkerEstimator):
         self,
         params: Params,
         data: MoleculeData,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: object,
         rngs: PRNGKey,
     ) -> tuple[dict[str, jnp.ndarray], object]:
-        del params, prev_walker_stats, rngs
+        del params, prev_stats, rngs
         # Minimal single-electron, single-atom toy example
         r = jnp.linalg.norm(data.electrons[0] - data.atoms[0])
         return {"energy:potential": -1.0 / r}, state
@@ -36,8 +33,8 @@ class PotentialEnergy(PerWalkerEstimator):
 
 What this example shows:
 
-- You write logic for **one walker** in {meth}`~jaqmc.estimator.PerWalkerEstimator.evaluate_single_walker`.
-- JaQMC's {class}`~jaqmc.estimator.PerWalkerEstimator` class batches that logic with {func}`jax.vmap` in {meth}`~jaqmc.estimator.PerWalkerEstimator.evaluate_batch_walkers`.
+- You write logic for **one walker** in {meth}`~jaqmc.estimator.PerWalkerEstimator.evaluate_single_walker` (the unused `params`, `prev_stats`, `state`, and `rngs` parameters are standard estimator hook arguments).
+- JaQMC's {class}`~jaqmc.estimator.PerWalkerEstimator` class batches that logic with {func}`jax.vmap` in {meth}`~jaqmc.estimator.PerWalkerEstimator.evaluate_batch`.
 - Workflow stages may compile the batched computation with {func}`jax.jit`.
 
 Keep this "single walker -> `vmap` -> `jit`" model in mind while reading the rest of the page.

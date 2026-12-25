@@ -16,6 +16,7 @@ from jaqmc.estimator import (
     Estimator,
     EstimatorCollection,
     EstimatorPipeline,
+    EstimatorStats,
     HideLoss,
     PerWalkerEstimator,
     WithToggles,
@@ -25,20 +26,15 @@ from jaqmc.utils.config import config_to_dict, configurable_dataclass, parse_con
 
 
 class _BatchEstimator(Estimator):
-    """Estimator that overrides evaluate_batch_walkers to skip vmap."""
+    """Estimator that implements evaluate_batch directly."""
 
     def __init__(self, key: str, value: float):
         self._key = key
         self._value = value
 
-    def evaluate_batch_walkers(
-        self, params, batched_data, prev_walker_stats, state, rngs
-    ):
-        del batched_data, prev_walker_stats
-        return {self._key: jnp.array(self._value)}, state
-
-    def reduce(self, walker_stats):
-        return walker_stats
+    def evaluate_batch(self, params, batched_data, prev_stats, state, rngs):
+        del params, batched_data, prev_stats, rngs
+        return EstimatorStats(step_reduced={self._key: jnp.array(self._value)}), state
 
     def finalize_stats(self, batch_stats, state):
         del state
@@ -52,9 +48,9 @@ class _ToyData(Data):
 
 
 class _LocalValueEstimator(PerWalkerEstimator):
-    def evaluate_single_walker(self, params, data, prev_walker_stats, state, rngs):
+    def evaluate_single_walker(self, params, data, prev_stats, state, rngs):
         del params, rngs
-        return {"value": data.x * data.scale + prev_walker_stats["bias"]}, state
+        return {"value": data.x * data.scale + prev_stats.local["bias"]}, state
 
 
 @dataclass
@@ -230,20 +226,58 @@ def test_local_estimator_chunks_default_vmap():
         _ToyData(x=jnp.arange(7.0), scale=jnp.array(2.0)),
         fields_with_batch=["x"],
     )
-    prev_walker_stats = {"bias": jnp.arange(7.0) * 10}
+    prev_stats = EstimatorStats(local={"bias": jnp.arange(7.0) * 10})
     params: dict[str, jnp.ndarray] = {}
 
     full_est = _LocalValueEstimator()
     chunked_est = _LocalValueEstimator(vmap_chunk_size=3)
 
-    full, _ = full_est.evaluate_batch_walkers(
-        params, batched_data, prev_walker_stats, None, jax.random.key(0)
+    full, _ = full_est.evaluate_batch(
+        params, batched_data, prev_stats, None, jax.random.key(0)
     )
-    chunked, _ = chunked_est.evaluate_batch_walkers(
-        params, batched_data, prev_walker_stats, None, jax.random.key(0)
+    chunked, _ = chunked_est.evaluate_batch(
+        params, batched_data, prev_stats, None, jax.random.key(0)
     )
 
-    np.testing.assert_allclose(chunked["value"], full["value"])
+    np.testing.assert_allclose(chunked.local["value"], full.local["value"])
+
+
+def test_per_walker_estimator_reads_local_and_step_reduced_without_vmap_collision():
+    class _UpstreamBatch(Estimator):
+        def evaluate_batch(self, params, batched_data, prev_stats, state, rngs):
+            del params, prev_stats, rngs
+            local = {"obs": batched_data.data.x * 2.0}
+            return EstimatorStats(
+                local=local,
+                step_reduced={
+                    "obs_mean": jnp.mean(local["obs"]),
+                    # Non-walker-shaped aux array (leading dim 4 != batch size 3).
+                    "aux:direct_grad:upstream": jnp.ones((4,)),
+                },
+            ), state
+
+    class _DownstreamPerWalker(PerWalkerEstimator):
+        def evaluate_single_walker(self, params, data, prev_stats, state, rngs):
+            del params, data, rngs
+            return {
+                "centered": prev_stats.local["obs"]
+                - prev_stats.step_reduced["obs_mean"]
+            }, state
+
+    batched_data = BatchedData(
+        _ToyData(x=jnp.array([1.0, 2.0, 3.0]), scale=jnp.array(1.0)),
+        fields_with_batch=["x"],
+    )
+    pipeline = EstimatorPipeline(
+        {"upstream": _UpstreamBatch(), "downstream": _DownstreamPerWalker()}
+    )
+    state = pipeline.init(batched_data, jax.random.key(0))
+    step_stats, _ = pipeline.evaluate({}, batched_data, state, jax.random.key(1))
+
+    assert "aux:direct_grad:upstream" not in step_stats
+    np.testing.assert_allclose(step_stats["obs_mean"], 4.0)
+    np.testing.assert_allclose(step_stats["centered"], 0.0, atol=1e-6)
+    np.testing.assert_allclose(step_stats["centered_var"], 8.0 / 3.0, rtol=1e-6)
 
 
 def test_chunk_knob_only_lives_on_local_estimators():

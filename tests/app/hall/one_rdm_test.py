@@ -15,6 +15,7 @@ from jaqmc.app.hall.data import HallData
 from jaqmc.app.hall.estimator.one_rdm import OneRDM, make_monopole_harm
 from jaqmc.app.hall.workflow import HallEvalWorkflow
 from jaqmc.data import BatchedData
+from jaqmc.estimator.base import EstimatorStats
 
 
 def _sample(key, batch, nelec):
@@ -86,7 +87,7 @@ class TestOneRDMEvaluateSingleWalker:
         estimator.init(data, jax.random.key(1))
 
         stats, _ = estimator.evaluate_single_walker(
-            {}, data, {}, None, jax.random.key(2)
+            {}, data, EstimatorStats(), None, jax.random.key(2)
         )
         assert "one_rdm" in stats
         norbs = flux + 1
@@ -104,7 +105,9 @@ class TestOneRDMEvaluateSingleWalker:
         estimator.init(data, jax.random.key(1))
 
         jitted = jax.jit(
-            lambda d, k: estimator.evaluate_single_walker({}, d, {}, None, k)
+            lambda d, k: estimator.evaluate_single_walker(
+                {}, d, EstimatorStats(), None, k
+            )
         )
         stats, _ = jitted(data, jax.random.key(2))
         assert stats["one_rdm"].shape == (flux + 1, flux + 1)
@@ -147,7 +150,7 @@ class TestOneRDMSmoke:
             eval_keys = jax.random.split(eval_key, n_walkers)
             walker_stats, _ = jax.vmap(
                 lambda elec, k: estimator.evaluate_single_walker(
-                    {}, HallData(electrons=elec), {}, None, k
+                    {}, HallData(electrons=elec), EstimatorStats(), None, k
                 ),
                 in_axes=(0, 0),
             )(electrons, eval_keys)
@@ -175,7 +178,7 @@ class TestOneRDMSmoke:
 
 
 class TestOneRDMPipeline:
-    def test_evaluate_batch_walkers_and_finalize_stats(self):
+    def test_evaluate_batch_and_finalize_stats(self):
         """OneRDM integrates with the batched evaluator and finalize_stats."""
         flux = 2
         nelec = 3
@@ -193,10 +196,11 @@ class TestOneRDMPipeline:
         estimator.init(batched_data.unbatched_example(), jax.random.key(1))
         state = None
 
-        # evaluate_batch_walkers vmaps evaluate_single_walker over walkers
-        walker_stats, state = estimator.evaluate_batch_walkers(
-            {}, batched_data, {}, state, jax.random.key(2)
+        # evaluate_batch vmaps evaluate_single_walker over walkers
+        out, state = estimator.evaluate_batch(
+            {}, batched_data, EstimatorStats(), state, jax.random.key(2)
         )
+        walker_stats = out.local
 
         norbs = flux + 1
         assert walker_stats["one_rdm"].shape == (n_walkers, norbs, norbs)

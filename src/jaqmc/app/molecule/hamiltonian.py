@@ -12,8 +12,8 @@ from jaqmc.utils.config import configurable_dataclass
 class PotentialEnergy(PerWalkerEstimator):
     """Electron, electron-nucleus, and nucleus-nucleus potential energy."""
 
-    def evaluate_single_walker(self, params, data, prev_walker_stats, state, rngs):
-        del params, rngs, prev_walker_stats
+    def evaluate_single_walker(self, params, data, prev_stats, state, rngs):
+        del params, rngs, prev_stats
         nelec = data.electrons.shape[0]
         natom = data.atoms.shape[0]
         r_ae = obc.pair_displacements_between(data.electrons, data.atoms)[1]

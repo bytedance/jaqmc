@@ -21,6 +21,7 @@ from jaqmc.estimator.angular_momentum import (
     SphericalAngularMomentum,
     SphericalAngularMomentumProjection,
 )
+from jaqmc.estimator.base import EstimatorStats
 from jaqmc.estimator.kinetic import EuclideanKinetic, SphericalKinetic
 from jaqmc.estimator.loss_grad import LossGrad, loss_term
 from jaqmc.estimator.spin import SpinSquared
@@ -149,7 +150,9 @@ def test_molecule_estimators_evaluate_configured_precision() -> None:
             data_field="electrons",
             wavefunction_precision=mode,
         )
-        kinetic_out, _ = kinetic.evaluate_single_walker({}, data, {}, None, key)
+        kinetic_out, _ = kinetic.evaluate_single_walker(
+            {}, data, EstimatorStats(), None, key
+        )
         np.testing.assert_allclose(
             kinetic_out["energy:kinetic"], -0.5 * (-6.0 * s + 5.0 * s**2), rtol=1e-5
         )
@@ -162,7 +165,7 @@ def test_molecule_estimators_evaluate_configured_precision() -> None:
             wavefunction_precision=mode,
         )
         spin.init(data, key)
-        spin_out, _ = spin.evaluate_single_walker({}, data, {}, None, key)
+        spin_out, _ = spin.evaluate_single_walker({}, data, EstimatorStats(), None, key)
         np.testing.assert_allclose(
             spin_out["spin_squared"], 1.0 - np.exp(-2.0 * s), rtol=1e-5
         )
@@ -172,14 +175,20 @@ def test_molecule_estimators_evaluate_configured_precision() -> None:
             f_log_psi=_scaled_log_psi,
             wavefunction_precision=mode,
         )
-        grad_out, _ = loss_grads.evaluate_batch_walkers(
+        grad_out, _ = loss_grads.evaluate_batch(
             {"w": jnp.float32(2.0)},
             batched,
-            loss_term("total_energy", jnp.array([1.0, 3.0], dtype=jnp.float32)),
+            EstimatorStats(
+                local=loss_term(
+                    "total_energy", jnp.array([1.0, 3.0], dtype=jnp.float32)
+                )
+            ),
             None,
             key,
         )
-        np.testing.assert_allclose(grad_out["grads"]["w"], -7.5 * s, rtol=1e-6)
+        np.testing.assert_allclose(
+            grad_out.step_reduced["grads"]["w"], -7.5 * s, rtol=1e-6
+        )
 
 
 def test_sr_optimizer_evaluates_configured_precision() -> None:
@@ -271,10 +280,7 @@ def test_hall_estimators_evaluate_configured_precision() -> None:
         est_mixed = build("fp16_mixed")
         est_default.init(hall_data, key)
         est_mixed.init(hall_data, key)
-        out_def, _ = est_default.evaluate_single_walker(
-            {}, hall_data, {"total_energy": jnp.complex64(1.0)}, None, key
-        )
-        out_mix, _ = est_mixed.evaluate_single_walker(
-            {}, hall_data, {"total_energy": jnp.complex64(1.0)}, None, key
-        )
+        prev = EstimatorStats(local={"total_energy": jnp.complex64(1.0)})
+        out_def, _ = est_default.evaluate_single_walker({}, hall_data, prev, None, key)
+        out_mix, _ = est_mixed.evaluate_single_walker({}, hall_data, prev, None, key)
         assert not np.allclose(out_def[stat_key], out_mix[stat_key])

@@ -6,7 +6,7 @@ Python API documentation for public classes and functions, generated from source
 - **<project:stages.md>**: `VMCWorkStage`, `EvaluationWorkStage`, `SamplingWorkStage`, stage builders, and stage state types.
 - **<project:configuration.md>**: `parse_config`, `configurable_dataclass`, `ModuleConfig`, `runtime_dep`, `wire`, and module resolution.
 - **<project:wavefunctions.md>**: `Wavefunction` base class and protocols, reusable input/backbone/orbital/envelope/Jastrow modules, and runtime walker containers ({class}`~jaqmc.data.Data`, {class}`~jaqmc.data.BatchedData`).
-- **<project:estimators.md>**: `Estimator`, `PerWalkerEstimator`, `EstimatorPipeline`, toggles, and built-in energy and observable estimators.
+- **<project:estimators.md>**: `Estimator`, `PerWalkerEstimator`, `EstimatorStats`, `EstimatorPipeline`, toggles, and built-in energy and observable estimators.
 - **<project:laplacian.md>**: Forward Laplacian transformation (`forward_laplacian`) and custom primitive rule registration.
 - **<project:optimizers.md>**: `OptimizerLike` protocol, `SROptimizer`, `KFACOptimizer`, dynamic Optax wrappers, and learning-rate schedules.
 - **<project:samplers.md>**: `SamplerLike`, `SamplePlan`, and `MCMCSampler`.

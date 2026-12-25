@@ -13,7 +13,7 @@ from jax import lax
 from jax import numpy as jnp
 
 from jaqmc.data import BatchedData, Data
-from jaqmc.estimator.base import EstimatorPipeline
+from jaqmc.estimator.base import EstimatorPipeline, EstimatorStats
 from jaqmc.estimator.loss_grad import LossGrad
 from jaqmc.estimator.spin import SpinSquared
 from jaqmc.utils.wiring import wire
@@ -243,16 +243,22 @@ def test_single_electron_mode_cycles_minority_electrons_and_averages_to_full():
 
     @jax.jit
     def run(f_state, s_state):
-        full_walkers, _ = full_est.evaluate_batch_walkers(
-            {}, batched_data, {}, f_state, key
+        full_out, _ = full_est.evaluate_batch(
+            {}, batched_data, EstimatorStats(), f_state, key
         )
-        single_walkers_0, s_state_1 = single_est.evaluate_batch_walkers(
-            {}, batched_data, {}, s_state, key
+        single_out_0, s_state_1 = single_est.evaluate_batch(
+            {}, batched_data, EstimatorStats(), s_state, key
         )
-        single_walkers_1, s_state_2 = single_est.evaluate_batch_walkers(
-            {}, batched_data, {}, s_state_1, key
+        single_out_1, s_state_2 = single_est.evaluate_batch(
+            {}, batched_data, EstimatorStats(), s_state_1, key
         )
-        return full_walkers, single_walkers_0, s_state_1, single_walkers_1, s_state_2
+        return (
+            full_out.local,
+            single_out_0.local,
+            s_state_1,
+            single_out_1.local,
+            s_state_2,
+        )
 
     full_walkers, single_walkers_0, single_state_1, single_walkers_1, single_state_2 = (
         run(full_state, single_state)

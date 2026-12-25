@@ -23,6 +23,7 @@ from jaqmc.app.hall.wavefunction.free import Free
 from jaqmc.app.hall.wavefunction.laughlin import Laughlin
 from jaqmc.app.hall.wavefunction.mhpo import MHPO
 from jaqmc.estimator.angular_momentum import SphericalAngularMomentum
+from jaqmc.estimator.base import EstimatorStats
 from jaqmc.estimator.kinetic import SphericalKinetic
 from jaqmc.geometry.sphere import cartesian_from_spinor, spinor_coordinates_from_angles
 from jaqmc.laplacian import make_laplacian_input
@@ -106,7 +107,7 @@ def _logpsi_fn(wf, params):
 def _batch_eval(estimator, params, electrons):
     def single(x):
         stats, _ = estimator.evaluate_single_walker(
-            params, HallData(electrons=x), {}, None, jax.random.key(0)
+            params, HallData(electrons=x), EstimatorStats(), None, jax.random.key(0)
         )
         return stats
 

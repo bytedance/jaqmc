@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any, cast
 
 import jax
 from jax import numpy as jnp
 
 from jaqmc.array_types import Params, PRNGKey
-from jaqmc.estimator.base import PerWalkerEstimator
+from jaqmc.estimator.base import EstimatorStats, PerWalkerEstimator
 from jaqmc.estimator.ewald import EwaldSum2D
 from jaqmc.utils import parallel_jax
 from jaqmc.utils.config import configurable_dataclass
@@ -282,11 +282,11 @@ class CoulombInteractionEnergy(PerWalkerEstimator):
         self,
         params: Params,
         data: MoireData,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: None,
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], None]:
-        del params, prev_walker_stats, rngs
+        del params, prev_stats, rngs
         charges = -jnp.ones(
             (data.positions.shape[0],),
             dtype=data.positions.dtype,
@@ -331,11 +331,11 @@ class MoireSOC(PerWalkerEstimator):
         self,
         params: Params,
         data: MoireData,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: None,
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], None]:
-        del prev_walker_stats, rngs
+        del prev_stats, rngs
         phi, chi, phi0 = self.f_layer_components(params, data)
         if phi.shape[0] != 2:
             raise ValueError("MoireSOC supports exactly two layers.")
@@ -433,11 +433,11 @@ class MoirePotential(PerWalkerEstimator):
         self,
         params: Params,
         data: MoireData,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: None,
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], None]:
-        del prev_walker_stats, rngs
+        del prev_stats, rngs
         phi, chi, phi0 = self.f_layer_components(params, data)
         if phi.shape[0] != 2:
             raise ValueError("MoirePotential supports exactly two layers.")

@@ -48,8 +48,8 @@ class HydrogenAtom(Wavefunction[HydrogenAtomData, jnp.ndarray]):
 class PotentialEnergy(PerWalkerEstimator):
     """Hydrogen electron-nucleus potential energy."""
 
-    def evaluate_single_walker(self, params, data, prev_walker_stats, state, rngs):
-        del params, prev_walker_stats, rngs
+    def evaluate_single_walker(self, params, data, prev_stats, state, rngs):
+        del params, prev_stats, rngs
         return {"energy:potential": -1 / jnp.linalg.norm(data.electrons)}, state
 
 

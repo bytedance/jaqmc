@@ -9,6 +9,7 @@ import pyscf.gto
 from jax import numpy as jnp
 
 from jaqmc.app.molecule.data import MoleculeData
+from jaqmc.estimator.base import EstimatorStats
 from jaqmc.estimator.ecp import ECPEnergy
 from jaqmc.estimator.ph import PHEnergy
 from jaqmc.estimator.total_energy import TotalEnergy
@@ -68,9 +69,13 @@ def test_mixed_ph_ecp_all_electron_path_is_finite():
 
     @jax.jit
     def run(d):
-        ph_s, _ = ph.evaluate_single_walker({}, d, {}, None, rng)
-        ecp_s, _ = ecp.evaluate_single_walker({}, d, ph_s, None, rng)
-        tot_s, _ = total.evaluate_single_walker({}, d, {**ph_s, **ecp_s}, None, rng)
+        ph_s, _ = ph.evaluate_single_walker({}, d, EstimatorStats(), None, rng)
+        ecp_s, _ = ecp.evaluate_single_walker(
+            {}, d, EstimatorStats(local=ph_s), None, rng
+        )
+        tot_s, _ = total.evaluate_single_walker(
+            {}, d, EstimatorStats(local={**ph_s, **ecp_s}), None, rng
+        )
         return ph_s, ecp_s, tot_s
 
     ph_stats, ecp_stats, total_stats = run(data)

@@ -37,8 +37,8 @@ Note:
     \partial \log\psi` terms into one effective local Hamiltonian, clips
     and centers it once per step, and contracts the centered weights in a
     single batched :func:`jax.vjp` backward pass. As a consequence, averaging
-    ``reduce`` outputs across multiple steps is not mathematically valid for
-    covariance centering or nonlinear ``loss_fn`` penalties; multi-step
+    ``step_reduced`` outputs across multiple steps is not mathematically valid
+    for covariance centering or nonlinear ``loss_fn`` penalties; multi-step
     gradient accumulation requires separate handling.
 """
 
@@ -51,7 +51,7 @@ from jax import numpy as jnp
 
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import BatchedData, Data
-from jaqmc.estimator.base import Estimator
+from jaqmc.estimator.base import Estimator, EstimatorStats
 from jaqmc.utils import parallel_jax
 from jaqmc.utils.array import match_first_axis_of
 from jaqmc.utils.clip import clip_observable
@@ -86,7 +86,7 @@ def loss_term(
         loss_fn: Optional scalar function :math:`f(\langle \operatorname{Re}
             \mathcal{O}_L \rangle)` wrapping the batch expectation value.
             Because it averages across walkers, pass ``loss_fn`` from
-            ``evaluate_batch_walkers`` rather than ``evaluate_single_walker``.
+            ``evaluate_batch`` rather than ``evaluate_single_walker``.
 
     Returns:
         Dictionary with ``aux:loss:{tag}``, ``aux:dloss_dlogpsi:{tag}``, and
@@ -120,12 +120,14 @@ class LossGrad[DataT: Data](Estimator[DataT]):
     r"""Assemble ``aux:loss:*``, ``aux:dloss_dlogpsi:*``, and ``aux:direct_grad:*``.
 
     Reads per-walker ``aux:loss:*``, ``aux:dloss_dlogpsi:*``, and
-    ``aux:direct_grad:*`` from ``prev_walker_stats``, sums all
-    ``aux:dloss_dlogpsi:*`` terms into one effective local Hamiltonian, clips
-    and centers it over valid walkers, contracts the centered sensitivity
-    vector with :math:`\nabla_\theta\log\psi` in a single batched
-    :func:`jax.vjp` backward pass in :meth:`evaluate_batch_walkers`, and
-    reduces losses and gradients across walkers and devices in :meth:`reduce`.
+    ``aux:direct_grad:*`` from ``prev_stats.local`` as well as globally
+    reduced ``aux:loss:*`` and ``aux:direct_grad:*`` from
+    ``prev_stats.step_reduced``. Sums all ``aux:dloss_dlogpsi:*`` terms into
+    one effective local Hamiltonian, clips and centers it over valid walkers,
+    contracts the centered sensitivity vector with :math:`\nabla_\theta\log\psi`
+    in a single batched :func:`jax.vjp` backward pass, reduces device-local
+    contributions across walkers and devices, and adds any step-reduced losses
+    and direct gradients.
 
     Args:
         wavefunction_precision: Wavefunction-defined precision mode passed to
@@ -180,27 +182,30 @@ class LossGrad[DataT: Data](Estimator[DataT]):
         (local_grads,) = vjp_fn(cotangent.astype(log_psi.dtype))
         return local_grads
 
-    def evaluate_batch_walkers(
+    def evaluate_batch(
         self,
         params: Params,
         batched_data: BatchedData[DataT],
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: None,
         rngs: PRNGKey,
-    ) -> tuple[dict[str, Any], None]:
+    ) -> tuple[EstimatorStats, None]:
         del rngs
-        losses = {
+        local_losses = {
             k.removeprefix("aux:"): v
-            for k, v in prev_walker_stats.items()
+            for k, v in prev_stats.local.items()
             if k.startswith("aux:loss:")
         }
-        if not losses:
-            return {}, state
+        reduced_losses = {
+            k.removeprefix("aux:"): v
+            for k, v in prev_stats.step_reduced.items()
+            if k.startswith("aux:loss:")
+        }
+        if not local_losses and not reduced_losses:
+            return EstimatorStats(), state
 
         dloss_terms = [
-            v
-            for k, v in prev_walker_stats.items()
-            if k.startswith("aux:dloss_dlogpsi:")
+            v for k, v in prev_stats.local.items() if k.startswith("aux:dloss_dlogpsi:")
         ]
         if dloss_terms:
             total_dloss = reduce(jnp.add, dloss_terms)
@@ -221,57 +226,73 @@ class LossGrad[DataT: Data](Estimator[DataT]):
             dloss_dlogpsi: jnp.ndarray | None = jnp.where(
                 valid, 2.0 * centered / n_valid, 0.0
             )
-        else:
-            valid = keep = ~jnp.isnan(reduce(jnp.add, losses.values()))
+        elif local_losses:
+            valid = keep = ~jnp.isnan(reduce(jnp.add, local_losses.values()))
             n_valid = parallel_jax.psum(jnp.sum(valid))
             dloss_dlogpsi = None
+        else:
+            keep = None
+            n_valid = None
+            dloss_dlogpsi = None
 
-        direct_terms = [
-            v for k, v in prev_walker_stats.items() if k.startswith("aux:direct_grad:")
+        local_direct_terms = [
+            v for k, v in prev_stats.local.items() if k.startswith("aux:direct_grad:")
         ]
-        if direct_terms:
+        reduced_direct_terms = [
+            v
+            for k, v in prev_stats.step_reduced.items()
+            if k.startswith("aux:direct_grad:")
+        ]
+        local_grads: Params | None = None
+        if local_direct_terms:
+            if keep is None or n_valid is None:
+                keep = jnp.ones(batched_data.batch_size, dtype=bool)
+                n_valid = parallel_jax.psum(jnp.sum(keep))
             total_direct = reduce(
-                lambda a, b: jax.tree.map(jnp.add, a, b), direct_terms
+                lambda a, b: jax.tree.map(jnp.add, a, b), local_direct_terms
             )
             # Only mask walkers by observable validity/clipping (keep); do not
             # mask NaNs in direct_grad itself so wavefunction gradient NaNs
             # propagate and abort training.
-            grads = jax.tree.map(
+            local_grads = jax.tree.map(
                 lambda x: (
                     jnp.sum(jnp.where(match_first_axis_of(keep, x), x, 0.0), axis=0)
                     / n_valid
                 ),
                 total_direct,
             )
-        else:
-            grads = jax.tree.map(jnp.zeros_like, params)
 
-        if self.mode == "sr":
-            return {**losses, "grads": grads, "dloss_dlogpsi": dloss_dlogpsi}, state
+        if self.mode != "sr" and dloss_dlogpsi is not None:
+            vjp_grads = self._vjp_log_psi(params, batched_data, dloss_dlogpsi)
+            local_grads = (
+                vjp_grads
+                if local_grads is None
+                else jax.tree.map(jnp.add, local_grads, vjp_grads)
+            )
 
-        if dloss_dlogpsi is None:
-            return {**losses, "grads": grads}, state
+        grads = (
+            parallel_jax.psum(local_grads)
+            if local_grads is not None
+            else jax.tree.map(jnp.zeros_like, params)
+        )
+        if reduced_direct_terms:
+            total_reduced_direct = reduce(
+                lambda a, b: jax.tree.map(jnp.add, a, b), reduced_direct_terms
+            )
+            grads = jax.tree.map(jnp.add, grads, total_reduced_direct)
 
-        vjp_grads = self._vjp_log_psi(params, batched_data, dloss_dlogpsi)
-        grads = jax.tree.map(jnp.add, grads, vjp_grads)
-        return {**losses, "grads": grads}, state
-
-    def reduce(self, walker_stats: Mapping[str, Any]) -> dict[str, Any]:
-        if not walker_stats:
-            return {}
         losses = {
-            k: parallel_jax.pnanmean(v)
-            for k, v in walker_stats.items()
-            if k.startswith("loss:")
+            **{k: parallel_jax.pnanmean(v) for k, v in local_losses.items()},
+            **reduced_losses,
         }
         out: dict[str, Any] = {
             **losses,
             "loss": reduce(jnp.add, losses.values()),
-            "grads": parallel_jax.psum(walker_stats["grads"]),
+            "grads": grads,
         }
-        if "dloss_dlogpsi" in walker_stats:
-            out["dloss_dlogpsi"] = walker_stats["dloss_dlogpsi"]
-        return out
+        if self.mode == "sr":
+            out["dloss_dlogpsi"] = dloss_dlogpsi
+        return EstimatorStats(step_reduced=out), state
 
     def finalize_stats(
         self, batched_stats: Mapping[str, Any], state: None

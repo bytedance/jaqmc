@@ -7,7 +7,7 @@ r"""Pseudo-Hamiltonian energy estimator.
    implementation notes.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from functools import partial
 from typing import Any, Literal
 
@@ -17,7 +17,7 @@ from jax import numpy as jnp
 from jaqmc import citations
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import Data
-from jaqmc.estimator.base import PerWalkerEstimator
+from jaqmc.estimator.base import EstimatorStats, PerWalkerEstimator
 from jaqmc.geometry.obc import pair_displacements_between
 from jaqmc.utils.atomic.pp import SUPPORTED_PH_ELEMENTS
 from jaqmc.utils.config import configurable_dataclass
@@ -167,11 +167,11 @@ class PHEnergy(PerWalkerEstimator):
         self,
         params: Params,
         data: Data,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: None,
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], None]:
-        del prev_walker_stats, rngs
+        del prev_stats, rngs
 
         electrons = data[self.electrons_field]
         atoms = jnp.asarray(data[self.atoms_field])

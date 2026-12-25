@@ -17,8 +17,9 @@ from jaqmc.app.molecule.data import MoleculeData
 from jaqmc.app.molecule.wavefunction.ferminet import FermiNetWavefunction
 from jaqmc.app.molecule.wavefunction.lapnet import LapNetWavefunction
 from jaqmc.app.molecule.wavefunction.psiformer import PsiformerWavefunction
+from jaqmc.data import BatchedData
+from jaqmc.estimator.base import EstimatorStats
 from jaqmc.utils.atomic import PretrainLossEstimator, make_pretrain_loss
-from tests.estimator.helpers import eval_single_walker
 
 TEST_KEY = jax.random.key(42)
 
@@ -117,12 +118,22 @@ class TestPretrainOrbitalShape:
         )
         loss_estimator.init(data, TEST_KEY)
         assert isinstance(loss_estimator, PretrainLossEstimator)
-        stats, _ = eval_single_walker(loss_estimator, params, data, rngs=TEST_KEY)
+        batched = BatchedData(
+            data.merge({"electrons": data.electrons[None]}),
+            fields_with_batch=["electrons"],
+        )
+        out, _ = loss_estimator.evaluate_batch(
+            params, batched, EstimatorStats(), None, TEST_KEY
+        )
 
-        assert jnp.isfinite(stats["aux:loss:pretrain"])
-        assert stats["aux:loss:pretrain"] > 0, (
+        assert out.local == {}
+        assert jnp.isfinite(out.step_reduced["aux:loss:pretrain"])
+        assert out.step_reduced["aux:loss:pretrain"] > 0, (
             "Random params should not match reference orbitals"
         )
+        grads = out.step_reduced["aux:direct_grad:pretrain"]
+        assert jax.tree.map(jnp.shape, grads) == jax.tree.map(jnp.shape, params)
+        assert all(bool(jnp.all(jnp.isfinite(g))) for g in jax.tree.leaves(grads))
 
 
 def test_pretrain_loss_uses_spin_block_diagonal_target():
@@ -140,12 +151,15 @@ def test_pretrain_loss_uses_spin_block_diagonal_target():
 
     estimator = make_pretrain_loss(orbitals, Reference(), (2, 1), full_det=True)
     assert isinstance(estimator, PretrainLossEstimator)
-    stats, _ = estimator.evaluate_single_walker(
-        {}, make_test_data((2, 1)), {}, None, TEST_KEY
+    data = make_test_data((2, 1))
+    batched = BatchedData(
+        data.merge({"electrons": data.electrons[None]}),
+        fields_with_batch=["electrons"],
     )
+    out, _ = estimator.evaluate_batch({}, batched, EstimatorStats(), None, TEST_KEY)
 
     np.testing.assert_allclose(
-        stats["aux:loss:pretrain"], (10**2 + 20**2 + 30**2 + 40**2) / 9
+        out.step_reduced["aux:loss:pretrain"], (10**2 + 20**2 + 30**2 + 40**2) / 9
     )
 
 
@@ -161,8 +175,11 @@ def test_pretrain_loss_handles_an_empty_spin_block():
 
     estimator = make_pretrain_loss(orbitals, Reference(), (1, 0), full_det=True)
     assert isinstance(estimator, PretrainLossEstimator)
-    stats, _ = estimator.evaluate_single_walker(
-        {}, make_test_data((1, 0)), {}, None, TEST_KEY
+    data = make_test_data((1, 0))
+    batched = BatchedData(
+        data.merge({"electrons": data.electrons[None]}),
+        fields_with_batch=["electrons"],
     )
+    out, _ = estimator.evaluate_batch({}, batched, EstimatorStats(), None, TEST_KEY)
 
-    np.testing.assert_allclose(stats["aux:loss:pretrain"], 1.0)
+    np.testing.assert_allclose(out.step_reduced["aux:loss:pretrain"], 1.0)

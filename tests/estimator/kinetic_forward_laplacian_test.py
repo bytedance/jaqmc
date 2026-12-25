@@ -16,6 +16,7 @@ from jaqmc.app.molecule.wavefunction.ferminet import FermiNetWavefunction
 from jaqmc.app.molecule.wavefunction.lapnet import LapNetWavefunction
 from jaqmc.app.molecule.wavefunction.psiformer import PsiformerWavefunction
 from jaqmc.data import BatchedData, Data
+from jaqmc.estimator.base import EstimatorStats
 from jaqmc.estimator.kinetic import EuclideanKinetic, LaplacianMode
 from jaqmc.utils import parallel_jax
 from tests.estimator.helpers import eval_single_walker
@@ -73,9 +74,11 @@ def test_forward_laplacian_vs_scan_equivalence(n_particles, n_dims, coeff):
         mode=LaplacianMode.forward_laplacian, f_log_psi=log_psi, data_field="positions"
     )
 
-    stats_scan, _ = estimator_scan.evaluate_single_walker(params, data, {}, None, key)
+    stats_scan, _ = estimator_scan.evaluate_single_walker(
+        params, data, EstimatorStats(), None, key
+    )
     stats_fwd_lap, _ = estimator_fwd_lap.evaluate_single_walker(
-        params, data, {}, None, key
+        params, data, EstimatorStats(), None, key
     )
 
     ke_scan = float(stats_scan["energy:kinetic"])
@@ -116,9 +119,11 @@ def test_forward_laplacian_kinetic_with_complex_wavefunction():
     )
 
     stats_fwd_lap, _ = estimator_fwd_lap.evaluate_single_walker(
-        params, data, {}, None, key
+        params, data, EstimatorStats(), None, key
     )
-    stats_scan, _ = estimator_scan.evaluate_single_walker(params, data, {}, None, key)
+    stats_scan, _ = estimator_scan.evaluate_single_walker(
+        params, data, EstimatorStats(), None, key
+    )
 
     # Kinetic energy can be complex for complex wavefunctions
     ke_fwd_lap = stats_fwd_lap["energy:kinetic"]
@@ -164,9 +169,11 @@ def test_forward_laplacian_kinetic_edge_cases():
     # Test zero positions
     data = SimpleData(positions=jnp.zeros((3, 3)))
     stats_fwd_lap, _ = estimator_fwd_lap.evaluate_single_walker(
-        params, data, {}, None, key
+        params, data, EstimatorStats(), None, key
     )
-    stats_scan, _ = estimator_scan.evaluate_single_walker(params, data, {}, None, key)
+    stats_scan, _ = estimator_scan.evaluate_single_walker(
+        params, data, EstimatorStats(), None, key
+    )
 
     ke_fwd_lap = float(stats_fwd_lap["energy:kinetic"])
     ke_scan = float(stats_scan["energy:kinetic"])
@@ -182,9 +189,11 @@ def test_forward_laplacian_kinetic_edge_cases():
     # Test very small positions
     data = SimpleData(positions=jnp.ones((3, 3)) * 1e-10)
     stats_fwd_lap, _ = estimator_fwd_lap.evaluate_single_walker(
-        params, data, {}, None, key
+        params, data, EstimatorStats(), None, key
     )
-    stats_scan, _ = estimator_scan.evaluate_single_walker(params, data, {}, None, key)
+    stats_scan, _ = estimator_scan.evaluate_single_walker(
+        params, data, EstimatorStats(), None, key
+    )
 
     ke_fwd_lap = float(stats_fwd_lap["energy:kinetic"])
     ke_scan = float(stats_scan["energy:kinetic"])
@@ -202,9 +211,11 @@ def test_forward_laplacian_kinetic_edge_cases():
     # Test single particle, single dimension
     data = SimpleData(positions=jnp.array([[0.5]]))
     stats_fwd_lap, _ = estimator_fwd_lap.evaluate_single_walker(
-        params, data, {}, None, key
+        params, data, EstimatorStats(), None, key
     )
-    stats_scan, _ = estimator_scan.evaluate_single_walker(params, data, {}, None, key)
+    stats_scan, _ = estimator_scan.evaluate_single_walker(
+        params, data, EstimatorStats(), None, key
+    )
 
     ke_fwd_lap = float(stats_fwd_lap["energy:kinetic"])
     ke_scan = float(stats_scan["energy:kinetic"])
@@ -248,8 +259,12 @@ def test_euclidean_kinetic_sparse_1d_matches_dense_forward_jacobian():
         sparse=False,
     )
 
-    ke_sparse, _ = sparse_est.evaluate_single_walker(params, data, {}, None, key)
-    ke_dense_jac, _ = dense_jac_est.evaluate_single_walker(params, data, {}, None, key)
+    ke_sparse, _ = sparse_est.evaluate_single_walker(
+        params, data, EstimatorStats(), None, key
+    )
+    ke_dense_jac, _ = dense_jac_est.evaluate_single_walker(
+        params, data, EstimatorStats(), None, key
+    )
 
     assert jnp.allclose(
         ke_sparse["energy:kinetic"],
@@ -502,7 +517,9 @@ def _eval_sharded(estimator: EuclideanKinetic, params, positions: jnp.ndarray):
     sharding = parallel_jax.make_sharding(batched.partition_spec)
     key = parallel_jax.shard_rngs(jax.random.key(0))
     run = parallel_jax.jit_sharded(
-        lambda b, k: estimator.evaluate_batch_walkers(params, b, {}, None, k)[0],
+        lambda b, k: (
+            estimator.evaluate_batch(params, b, EstimatorStats(), None, k)[0].local
+        ),
         in_specs=(batched.partition_spec, parallel_jax.DATA_PARTITION),
         out_specs=parallel_jax.DATA_PARTITION,
     )

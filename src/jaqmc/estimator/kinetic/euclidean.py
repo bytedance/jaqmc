@@ -4,7 +4,6 @@
 """Kinetic energy estimator in Euclidean geometry."""
 
 import dataclasses
-from collections.abc import Mapping
 from functools import partial
 from typing import Any, cast
 
@@ -13,7 +12,7 @@ from jax import numpy as jnp
 from jaqmc import citations
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import Data
-from jaqmc.estimator.base import PerWalkerEstimator
+from jaqmc.estimator.base import EstimatorStats, PerWalkerEstimator
 from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.func_transform import (
     grad_maybe_complex,
@@ -87,7 +86,7 @@ class EuclideanKinetic(PerWalkerEstimator):
         self,
         params: Params,
         data: Data,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: None,
         rngs: PRNGKey,
     ) -> tuple[dict[str, Any], None]:
@@ -122,11 +121,11 @@ class EuclideanKinetic(PerWalkerEstimator):
             return rescaled.evaluate_single_walker(
                 params,
                 data.merge({data_field: positions / scale}),
-                prev_walker_stats,
+                prev_stats,
                 state,
                 rngs,
             )
-        del prev_walker_stats, rngs
+        del prev_stats, rngs
         if self.mode == LaplacianMode.forward_laplacian:
             return self._evaluate_forward_laplacian(params, data, state)
         return self._evaluate_standard(params, data, state)

@@ -10,7 +10,7 @@ from jax import numpy as jnp
 
 from jaqmc.array_types import Params, PRNGKey
 from jaqmc.data import BatchedData, Data
-from jaqmc.estimator.base import Estimator
+from jaqmc.estimator.base import Estimator, EstimatorStats
 from jaqmc.utils import parallel_jax
 from jaqmc.utils.config import configurable_dataclass
 from jaqmc.utils.wiring import runtime_dep
@@ -34,8 +34,9 @@ class HistogramEstimator(Estimator):
     devices.  Each step, the per-device counts are summed across devices
     before being accumulated, so every device holds the same totals.
     No per-step statistics are produced
-    (:meth:`~jaqmc.estimator.Estimator.reduce` and
-    :meth:`~jaqmc.estimator.Estimator.finalize_stats` return empty dicts).
+    (:meth:`evaluate_batch` returns an empty
+    :class:`~jaqmc.estimator.EstimatorStats` and
+    :meth:`~jaqmc.estimator.Estimator.finalize_stats` returns an empty dict).
     The final histogram is produced by :meth:`finalize_state`, which returns
     raw counts.  The step count is provided by the work stage.  Normalization
     to physical density is left to post-processing since the correct measure
@@ -128,24 +129,20 @@ class HistogramEstimator(Estimator):
             "compensation": jnp.zeros(shape),
         }
 
-    def evaluate_batch_walkers(
+    def evaluate_batch(
         self,
         params: Params,
         batched_data: BatchedData,
-        prev_walker_stats: Mapping[str, Any],
+        prev_stats: EstimatorStats,
         state: dict[str, jnp.ndarray],
         rngs: PRNGKey,
-    ) -> tuple[dict[str, Any], dict[str, jnp.ndarray]]:
-        del params, prev_walker_stats, rngs
+    ) -> tuple[EstimatorStats, dict[str, jnp.ndarray]]:
+        del params, prev_stats, rngs
         counts = parallel_jax.psum(self._get_histogram_counts(batched_data))
         adjusted = counts - state["compensation"]
         new_sum = state["histogram"] + adjusted
         new_comp = (new_sum - state["histogram"]) - adjusted
-        return {}, {"histogram": new_sum, "compensation": new_comp}
-
-    def reduce(self, walker_stats: Mapping[str, Any]) -> dict[str, Any]:
-        del walker_stats
-        return {}
+        return EstimatorStats(), {"histogram": new_sum, "compensation": new_comp}
 
     def finalize_stats(
         self, mean_stats: Mapping[str, Any], state: dict[str, jnp.ndarray]
