@@ -284,18 +284,22 @@ Whenever a stage restores a checkpoint (via `workflow.restore_path`, in-place
 `workflow.save_path`, or `workflow.source_path` in `evaluate`):
 
 - **Restored from the checkpoint:** parameters, walker positions, and adaptive
-  sampler state (current proposal width and acceptance buffer). Because these
-  replace freshly initialized values, `workflow.batch_size` and
-  `sampler.initial_width` do not override a restored checkpoint.
-- **Compatibility:** the active device count must divide the saved walker count,
-  and `sampler.adapt_frequency` must remain unchanged so the saved acceptance
-  buffer matches.
-- **Applied from current config:** `sampler.steps`, `sampler.pmove_range`, and
-  `sampler.wavefunction_precision`.
+  sampler state (current proposal width and running acceptance-rate statistics).
+  Resuming a stage from its own checkpoint also restores the step count,
+  optimizer state, and estimator state. Because restored values replace freshly
+  initialized state, `workflow.batch_size` and `sampler.initial_width` do not
+  override a checkpoint.
+- **Applied from current config:** run settings outside the saved state,
+  including sampler tuning options such as `sampler.steps`,
+  `sampler.adapt_frequency`, `sampler.pmove_range`, and
+  `sampler.wavefunction_precision` (see <project:sampling.md>).
+- **Compatibility:** the active device count must divide the saved walker count.
+  Changing `sampler.adapt_frequency` across restores is supported.
 - **Burn-in:** resuming a stage from its own checkpoint skips burn-in
-  automatically. `evaluate` defaults `run.burn_in` to `0`, so set it explicitly
-  (for example, `run.burn_in=100`) when re-equilibrating after changing
-  precision or sampler settings.
+  automatically. Starting `evaluate` from a training checkpoint via
+  `workflow.source_path` begins at step 0 with `run.burn_in` defaulting to `0`,
+  so set `run.burn_in` explicitly (for example, `run.burn_in=100`) when
+  re-equilibrating after changing precision or sampler settings.
 
 In training workflows with a pretrain stage (such as `molecule` or `solid`),
 resumption checks `workflow.restore_path` (or `workflow.save_path` in place).
