@@ -20,40 +20,43 @@ The proposal distribution is a Gaussian centered on the current position. Its wi
 
 ## Key Parameters
 
-- **`steps`** (default 10): Number of Metropolis-Hastings updates per stage iteration. More steps reduce autocorrelation between successive samples but increase computation per step.
+These settings are configured under `sampler.*` (for example, `sampler.steps=20` or `sampler.initial_width=0.05`):
+
+- **`steps`** (default 10): Number of Metropolis-Hastings updates per stage iteration. More updates reduce autocorrelation between successive samples but increase computation per iteration.
 - **`initial_width`** (default 0.1): Starting standard deviation of the Gaussian proposal. The sampler adapts this automatically.
 - **`pmove_range`** (default `(0.5, 0.55)`): Target acceptance rate range. The sampler scales the proposal width up or down to stay in this range.
-- **`adapt_frequency`** (default 100): How often (in stage iterations) the proposal width is adjusted. Every `adapt_frequency` steps, the sampler checks the mean acceptance rate. If it exceeds the upper bound of `pmove_range`, the width is scaled up by 1.1×. If it falls below the lower bound, the width is scaled down by 1.1×.
+- **`adapt_frequency`** (default 20): How often (in stage iterations) the proposal width is adjusted. Every `adapt_frequency` iterations, the sampler checks the mean acceptance rate over that window. If the rate falls outside `pmove_range`, the width is scaled up or down by a factor of up to 1.5, with larger adjustments when far from the target range and smaller ones near it.
 - **`wavefunction_precision`** (default `null`): Wavefunction precision mode used for Metropolis-Hastings evaluations (`null` inherits `wf.precision`). On wavefunctions that support a reduced-precision forward mode such as `fp16_mixed`, setting `sampler.wavefunction_precision=fp16_mixed` speeds up the `steps` proposals per iteration (see <project:mixed-precision.md>).
 
 ## Tuning the Sampler
 
 ### Acceptance Rate
 
-A healthy acceptance rate is typically 0.3–0.7, with the optimal range around 0.5. The default `pmove_range` of `(0.5, 0.55)` works well for most systems. If you see pmove persistently outside this range at the start of a fresh run, adjust `initial_width`:
+A healthy acceptance rate is typically 0.3–0.7, with the optimal range around 0.5. The default `pmove_range` of `(0.5, 0.55)` works well for most systems. The sampler adjusts the proposal width every `adapt_frequency` iterations (including during burn-in), so moderate mismatches usually settle quickly. If you see `pmove` stay persistently outside this range at the start of a fresh run, adjust `sampler.initial_width`:
 
-- **pmove too low** → `initial_width` is too large. Reduce it.
-- **pmove too high** → `initial_width` is too small. Increase it.
+- **`pmove` too low** → `sampler.initial_width` is too large. Reduce it.
+- **`pmove` too high** → `sampler.initial_width` is too small. Increase it.
 
-The sampler adapts the width automatically, but a good starting value avoids a long adaptation transient. Larger systems with more electrons generally need a smaller `initial_width`.
+A good starting width avoids wasting early steps on adaptation. Larger systems with more electrons generally need a smaller `initial_width`. On a restored run, `sampler.initial_width` is ignored (see [Checkpoint Continuation](#checkpoint-continuation)). If `pmove` drifts after changing settings, let the sampler adapt from the saved width, lower `sampler.adapt_frequency` for faster adjustments, or set `run.burn_in` when running `evaluate`.
 
 ### Number of Steps
 
-The default `steps` value works for most systems. Increase it if you observe high autocorrelation in the energy estimates (energy variance doesn't decrease as expected). Decrease it if per-step training time is a bottleneck and pmove is healthy.
+The default `steps` value works for most systems. Increase it if you observe high autocorrelation in the energy estimates (error bars on time-averaged energy estimates shrink slower than expected). Decrease it if per-iteration training time is a bottleneck and `pmove` is healthy.
 
 ### Burn-in
 
-In a fresh run, walkers start from an initial distribution (such as random positions near the nuclei in molecular and solid systems, or uniform coordinates on the sphere or supercell) that is far from the equilibrium distribution $|\psi|^2$. Training or evaluating on these early, unequilibrated samples introduces bias and noisy gradients. Each work stage exposes a `burn_in` setting (`train.run.burn_in` and `pretrain.run.burn_in` default to 100, while evaluation `run.burn_in` defaults to 0) that runs sampling-only steps before the stage loop begins — walkers are moved and the adaptive width stabilizes, without computing observables or gradients. Each burn-in step performs `steps` Metropolis-Hastings updates, so the total burn-in MH updates is `burn_in * steps`.
+In a fresh run, walkers start from an initial distribution (such as random positions near the nuclei in molecular and solid systems, or uniform coordinates on the sphere or supercell) that is far from the equilibrium distribution $|\psi|^2$. Training or evaluating on these early, unequilibrated samples introduces bias and noisy gradients. Each work stage exposes a `burn_in` setting (`train.run.burn_in` and `pretrain.run.burn_in` default to 100, while evaluation `run.burn_in` defaults to 0). Burn-in runs sampling-only iterations before the stage loop begins so walkers equilibrate and the proposal width adapts without computing observables or gradients. Each burn-in iteration performs `steps` Metropolis-Hastings updates, so the total burn-in MH updates is `burn_in * steps`.
 
 ```bash
-train.run.burn_in=100  # 100 steps × 10 MH updates = 1000 MH updates total
+train.run.burn_in=100  # 100 iterations × 10 MH updates = 1000 MH updates total
 ```
 
-Burn-in is generally recommended for production training runs (e.g., 100–500 steps), and for evaluation runs that start without an equilibrated training checkpoint (e.g., `run.burn_in=100`). For quick tests, you can set `train.run.burn_in=0` to start immediately.
+Burn-in is generally recommended for production training runs (e.g., 100–500 iterations), and for evaluation runs that start without an equilibrated training checkpoint or that change precision or sampler settings (e.g., `run.burn_in=100`). For quick tests, you can set `train.run.burn_in=0` to start immediately.
 
+(checkpoint-continuation)=
 ## Checkpoint Continuation
 
-Restored checkpoints reuse their saved walker positions and adaptive proposal width instead of re-initializing from `initial_width`, while `steps`, `pmove_range`, and `wavefunction_precision` come from the current config. See <project:#checkpoint-state-inheritance> for the full restored-state and burn-in rules.
+When you resume a run or start `evaluate` from a training checkpoint, JaQMC reuses the saved walker positions and adaptive sampler state (proposal width and running acceptance-rate statistics) instead of re-initializing from `sampler.initial_width`. Other sampler settings (`steps`, `adapt_frequency`, `pmove_range`, and `wavefunction_precision`) are taken from the current config. Resuming a stage from its own checkpoint also skips `burn_in`, whereas starting `evaluate` from `workflow.source_path` honors `run.burn_in`. See <project:#checkpoint-state-inheritance> for the full checkpoint restoration and burn-in rules.
 
 ## See Also
 

@@ -42,8 +42,8 @@ class MCMCState(NamedTuple):
 
     Attributes:
         stddev: Current proposal width.
-        pmoves: Rolling acceptance-rate history used for width adaptation.
-        counter: Number of completed sampler steps.
+        pmoves: Running mean acceptance rate over the current adaptation window.
+        counter: Number of sampler steps accumulated in the current window.
     """
 
     stddev: jnp.ndarray
@@ -74,7 +74,7 @@ class MCMCSampler(SamplerLike[MCMCState]):
 
     steps: int = 10
     initial_width: float = 0.1
-    adapt_frequency: int = 100
+    adapt_frequency: int = 20
     pmove_range: tuple[float, float] = (0.5, 0.55)
     wavefunction_precision: str | None = None
     sampling_proposal: SamplingProposal = runtime_dep(default=gaussian_proposal)
@@ -93,7 +93,7 @@ class MCMCSampler(SamplerLike[MCMCState]):
         del data, rngs
         return MCMCState(
             stddev=jnp.array(self.initial_width),
-            pmoves=jnp.zeros(self.adapt_frequency),
+            pmoves=jnp.array(0.0),
             counter=jnp.array(0),
         )
 
@@ -186,17 +186,20 @@ class MCMCSampler(SamplerLike[MCMCState]):
 
         # Adaptive MCMC move width
         stddev, pmoves, counter = state
-        counter += 1
-        t_since_mcmc_update = counter % self.adapt_frequency
-        pmoves = pmoves.at[t_since_mcmc_update].set(pmove)
+        counter = counter + 1
+        mean_pmove = pmoves + (pmove - pmoves) / counter
+        should_update = counter >= self.adapt_frequency
+        p_min, p_max = self.pmove_range
+        p_target = 0.5 * (p_min + p_max)
+        scale = jnp.clip(4.0 ** (mean_pmove - p_target), 1.0 / 1.5, 1.5)
         stddev = jnp.where(
-            t_since_mcmc_update == 0,
-            jnp.where(
-                jnp.mean(pmoves) > self.pmove_range[1],
-                stddev * 1.1,
-                jnp.where(jnp.mean(pmoves) < self.pmove_range[0], stddev / 1.1, stddev),
-            ),
+            should_update & ((mean_pmove < p_min) | (mean_pmove > p_max)),
+            stddev * scale,
             stddev,
         )
-        new_state = MCMCState(counter=counter, pmoves=pmoves, stddev=stddev)
+        pmoves = jnp.where(
+            should_update, jnp.array(0.0, dtype=pmoves.dtype), mean_pmove
+        )
+        counter = jnp.where(should_update, jnp.array(0, dtype=counter.dtype), counter)
+        new_state = MCMCState(stddev=stddev, pmoves=pmoves, counter=counter)
         return data, {"pmove": pmove}, new_state
