@@ -16,7 +16,7 @@ from jaqmc.writer.console import ConsoleWriter
         ("kfac", 0.5),
         pytest.param(
             "sr",
-            0.05,
+            0.01,
             marks=pytest.mark.skipif(
                 jax.__version_info__ < (0, 7, 0),
                 reason="jaqmc.optimizer.sr requires jax >= 0.7.0",
