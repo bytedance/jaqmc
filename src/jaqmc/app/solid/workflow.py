@@ -26,6 +26,10 @@ from jaqmc.estimator.total_energy import TotalEnergy
 from jaqmc.geometry.pbc import build_distance_fn, make_pbc_gaussian_proposal
 from jaqmc.sampler import SamplerLike
 from jaqmc.sampler.mcmc import MCMCSampler, SamplingProposal
+from jaqmc.utils.atomic.envelope import (
+    make_atomic_shell_envelope_init,
+    make_gto_envelope_init,
+)
 from jaqmc.utils.atomic.pretrain import make_pretrain_log_amplitude, make_pretrain_loss
 from jaqmc.utils.config import ModuleConfig, configurable_dataclass
 from jaqmc.utils.reference import auto_generate_reference
@@ -43,7 +47,7 @@ from jaqmc.workflow.vmc import (
 from .config import SolidConfig, SolidPySCFSolverConfig
 from .data import data_init
 from .hamiltonian import PotentialEnergy
-from .reference import SolidReference, load_reference
+from .reference import GaussianSolidReference, SolidReference, load_reference
 from .reference import pyscf as reference_pyscf
 from .wavefunction import SolidWavefunction, SolidWavefunctionLike
 
@@ -203,6 +207,7 @@ def _wire_estimators(
         if ref.wf is not None:
             _configure_system(system, ref.wf)
             ref.wf.klist = wf.klist
+            wire(ref.wf, auto_envelope_init=None)
     settings.overlap.restore(
         wf=wf,
         samplers={"electrons": sampler},
@@ -271,7 +276,27 @@ class SolidTrainWorkflow(SolidWorkflowBase, VMCWorkflow):
         )
         _assign_klist(self.wf, reference)
         if self.pretrain.run.iterations > 0:
+            envelope_init = (
+                make_gto_envelope_init(
+                    reference.symbols,
+                    reference.basis,
+                    reference.alpha_coeffs,
+                    reference.beta_coeffs,
+                )
+                if isinstance(reference, GaussianSolidReference)
+                else None
+            )
+            wire(self.wf, auto_envelope_init=envelope_init)
             self.pretrain_stage = self._build_pretrain_stage(reference, system)
+        else:
+            wire(
+                self.wf,
+                auto_envelope_init=make_atomic_shell_envelope_init(
+                    atomic_numbers=[atom.atomic_number for atom in system.atoms],
+                    core_electrons=[atom.core_electrons for atom in system.atoms],
+                    scale=system.scale,
+                ),
+            )
         train = VMCWorkStage.builder(self.train.run, self.wf, name="train")
         train.configure_sample_plan(self.wf.logpsi, {"electrons": self.sampler})
         train.configure_optimizer(self.train.optim, f_log_psi=self.wf.logpsi)
@@ -326,6 +351,7 @@ class SolidEvalWorkflow(SolidWorkflowBase, EvaluationWorkflow):
             [self.restore_dir, self.source_dir],
         )
         _assign_klist(self.wf, reference)
+        wire(self.wf, auto_envelope_init=None)
         evaluation = EvaluationWorkStage.builder(
             self.run_config, self.wf, name="evaluation"
         )

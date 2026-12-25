@@ -112,6 +112,13 @@ The unified `pp` vocabulary and public helper functions are re-exported from
 .. autofunction:: jaqmc.utils.atomic.initialize_electrons_gaussian
 ```
 
+## Envelope initialization
+
+```{eval-rst}
+.. autofunction:: jaqmc.utils.atomic.envelope.make_atomic_shell_envelope_init
+.. autofunction:: jaqmc.utils.atomic.envelope.make_gto_envelope_init
+```
+
 ## Pretraining
 
 ```{eval-rst}

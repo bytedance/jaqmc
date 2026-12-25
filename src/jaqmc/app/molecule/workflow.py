@@ -22,6 +22,10 @@ from jaqmc.estimator.spin import SpinSquared
 from jaqmc.estimator.total_energy import TotalEnergy
 from jaqmc.sampler import SamplerLike
 from jaqmc.sampler.mcmc import MCMCSampler
+from jaqmc.utils.atomic.envelope import (
+    make_atomic_shell_envelope_init,
+    make_gto_envelope_init,
+)
 from jaqmc.utils.atomic.pretrain import make_pretrain_log_amplitude, make_pretrain_loss
 from jaqmc.utils.config import ModuleConfig, configurable_dataclass
 from jaqmc.utils.reference import auto_generate_reference
@@ -146,7 +150,11 @@ def _wire_estimators(
     settings.spin.phase_logpsi = wf.phase_logpsi
     for ref in filter(None, settings.overlap.states.values()):
         if ref.wf is not None:
-            wire(ref.wf, nspins=system.electron_spins)
+            wire(
+                ref.wf,
+                nspins=system.electron_spins,
+                auto_envelope_init=None,
+            )
     settings.overlap.restore(
         wf=wf,
         samplers={"electrons": sampler},
@@ -214,8 +222,24 @@ class MoleculeTrainWorkflow(MoleculeWorkflowBase, VMCWorkflow):
         self.wf.nspins = system.electron_spins
         wire(self.sampler)
         if self.pretrain.run.iterations > 0:
-            self.pretrain_stage = self._build_pretrain_stage(
-                self._load_reference(system), system
+            reference = self._load_reference(system)
+            wire(
+                self.wf,
+                auto_envelope_init=make_gto_envelope_init(
+                    reference.symbols,
+                    reference.basis,
+                    reference.alpha_coeffs,
+                    reference.beta_coeffs,
+                ),
+            )
+            self.pretrain_stage = self._build_pretrain_stage(reference, system)
+        else:
+            wire(
+                self.wf,
+                auto_envelope_init=make_atomic_shell_envelope_init(
+                    atomic_numbers=[atom.atomic_number for atom in system.atoms],
+                    core_electrons=[atom.core_electrons for atom in system.atoms],
+                ),
             )
         train = VMCWorkStage.builder(self.train.run, self.wf, name="train")
         train.configure_sample_plan(self.wf.logpsi, {"electrons": self.sampler})
@@ -283,6 +307,7 @@ class MoleculeEvalWorkflow(MoleculeWorkflowBase, EvaluationWorkflow):
     def build_runtime(self) -> None:
         system = self.system() if callable(self.system) else self.system
         self.wf.nspins = system.electron_spins
+        wire(self.wf, auto_envelope_init=None)
         wire(self.sampler)
         evaluation = EvaluationWorkStage.builder(
             self.run_config, self.wf, name="evaluation"

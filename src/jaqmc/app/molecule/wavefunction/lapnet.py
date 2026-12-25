@@ -18,7 +18,7 @@ from jaqmc.utils.wiring import runtime_dep
 from jaqmc.wavefunction.backbone.lapnet import LapNetBackbone
 from jaqmc.wavefunction.input.atomic import MoleculeFeatures
 from jaqmc.wavefunction.jastrow import SimpleEEJastrow
-from jaqmc.wavefunction.output.envelope import Envelope, EnvelopeType
+from jaqmc.wavefunction.output.envelope import Envelope, EnvelopeInitFn, EnvelopeType
 from jaqmc.wavefunction.output.logdet import LogDet, RealLogDetOutput
 from jaqmc.wavefunction.output.orbital import OrbitalProjection
 
@@ -70,6 +70,8 @@ class LapNetWavefunction(MoleculeWavefunctionModule):
             ``[0, 1]`` for orbital projection initialization. ``1.0``
             (default) uses independent weights per determinant; set e.g.
             ``1e-3`` when training without pretraining.
+        auto_envelope_init: Optional envelope initializer callback wired by
+            training workflows (runtime dep; ``None`` uses uniform ones).
         full_det: Whether to use full determinants (must be ``True``).
     """
 
@@ -89,6 +91,7 @@ class LapNetWavefunction(MoleculeWavefunctionModule):
     rescale: bool = True
     jastrow_alpha_init: float = 1.0
     det_init_spread: float = 1.0
+    auto_envelope_init: EnvelopeInitFn | None = runtime_dep(default=None)
     full_det: bool = True
 
     def setup(self) -> None:
@@ -124,6 +127,7 @@ class LapNetWavefunction(MoleculeWavefunctionModule):
             ndets=self.ndets,
             nspins=self.nspins,
             orbitals_spin_split=True,
+            envelope_init=self.auto_envelope_init,
         )
         self.logdet_layer = LogDet(
             dtype=None if self.precision == "standard" else jnp.float32
