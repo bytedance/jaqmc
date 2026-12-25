@@ -53,7 +53,7 @@ def _make_optax_dataclass(name: str, factory):
                 else field(default_factory=Standard)
             )
             fields_list.append((param.name, tp, default_field))
-        elif annotation == jax.typing.ArrayLike:
+        elif annotation in (float, jax.typing.ArrayLike):
             if param.default is not inspect.Parameter.empty:
                 fields_list.append((param.name, float, field(default=param.default)))
             else:
