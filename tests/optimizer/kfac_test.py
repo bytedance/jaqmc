@@ -359,6 +359,39 @@ def test_kfac_pattern_composite_vmapped(x64_mode):
     )
 
 
+def test_repeated_dense_fixed_scale_multi_axis_contraction():
+    """Multi-axis input contractions scale by repeated axes only."""
+    model = nn.DenseGeneral(features=8, axis=(-2, -1), use_bias=False)
+    # 5 repeated positions, (3, 4) contracted input axes.
+    x = jnp.ones((5, 3, 4), dtype=jnp.float32)
+    params = model.init(jax.random.key(0), x)
+    batch = jnp.ones((2, *x.shape), dtype=jnp.float32)
+
+    def value_func(p, xb):
+        out = cast(jax.Array, jax.vmap(model.apply, in_axes=(None, 0))(p, xb))
+        kfac_jax.register_normal_predictive_distribution(out.mean(axis=1))
+        return out
+
+    precon = kfac_jax.OptaxPreconditioner(
+        value_func,
+        damping=1e-3,
+        l2_reg=0.0,
+        estimation_mode="fisher_exact",
+        layer_tag_to_block_ctor=make_tag_to_block_ctor(),
+        auto_register_kwargs=dict(graph_patterns=make_graph_patterns()),
+        batch_size_extractor=lambda xb: cast(jax.Array, xb).shape[0],
+        distributed_inverses=False,
+        distributed_precon_apply=False,
+    )
+    patch_block_diagonal_curvature(precon.estimator)
+    precon.init((params, batch), jax.random.key(1))
+
+    blocks = precon.estimator.blocks
+    assert blocks is not None
+    assert len(blocks) == 1
+    assert blocks[0].fixed_scale() == pytest.approx(5.0)
+
+
 @pytest.mark.x64_modes
 @pytest.mark.parametrize(
     "envelope_type",
