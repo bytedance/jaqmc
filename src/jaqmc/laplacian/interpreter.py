@@ -204,7 +204,7 @@ def _eval_scan(
         value = jnp.asarray(value)
         return LapTuple(
             value,
-            jnp.zeros((jacobian_size, *value.shape), dtype=value.dtype),
+            jnp.zeros_like(value, shape=(jacobian_size, *value.shape)),
             jnp.zeros_like(value),
         )
 
