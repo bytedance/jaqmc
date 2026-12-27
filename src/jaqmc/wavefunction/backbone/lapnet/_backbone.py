@@ -48,19 +48,40 @@ class LapNetLayer(nn.Module):
         if self.num_local_updates < 0:
             raise ValueError("LapNet num_local_updates must be non-negative.")
         attention_dim = self.num_heads * self.heads_dim
+        kernel_init = nn.initializers.lecun_normal()
         bias_init = nn.initializers.normal(stddev=1.0)
+        attn_kernel_init = nn.initializers.xavier_uniform()
+        attn_bias_init = nn.initializers.zeros
 
-        def dense(features: int) -> nn.Dense:
+        def dense(
+            features: int,
+            *,
+            layer_kernel_init=kernel_init,
+            layer_bias_init=bias_init,
+        ) -> nn.Dense:
             return nn.Dense(
                 features,
                 use_bias=self.use_bias,
-                bias_init=bias_init,
+                kernel_init=layer_kernel_init,
+                bias_init=layer_bias_init,
                 dtype=self.dtype,
             )
 
-        self.qk_projection = dense(2 * attention_dim)
-        self.value_projection = dense(attention_dim)
-        self.output_projection = dense(attention_dim)
+        self.qk_projection = dense(
+            2 * attention_dim,
+            layer_kernel_init=attn_kernel_init,
+            layer_bias_init=attn_bias_init,
+        )
+        self.value_projection = dense(
+            attention_dim,
+            layer_kernel_init=attn_kernel_init,
+            layer_bias_init=attn_bias_init,
+        )
+        self.output_projection = dense(
+            attention_dim,
+            layer_kernel_init=attn_kernel_init,
+            layer_bias_init=attn_bias_init,
+        )
         self.value_update = dense(attention_dim)
         self.qk_update_layers = [
             dense(attention_dim) for _ in range(self.num_local_updates)

@@ -102,7 +102,11 @@ class PsiformerLayer(nn.Module):
             mlp_out = x
 
         for dim in (*self.mlp_hidden_dims, attention_dim):
-            mlp_out = nn.Dense(dim, dtype=self.dtype)(mlp_out)
+            mlp_out = nn.Dense(
+                dim,
+                bias_init=nn.initializers.normal(stddev=1.0),
+                dtype=self.dtype,
+            )(mlp_out)
             if self.dtype is not None:
                 mlp_out = mlp_out.astype(x.dtype)
             mlp_out = nn.tanh(mlp_out)
