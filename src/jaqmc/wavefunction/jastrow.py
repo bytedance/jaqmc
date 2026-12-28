@@ -97,9 +97,9 @@ class SimpleEEJastrow(nn.Module):
             jastrow_par = jnp.sum(_cusp_function(r_par, 0.25, alpha_par))
 
         if n_up > 0 and n_down > 0:
-            # All up-down pairs (no need for triangular indexing)
-            r_anti = r_up_down.ravel()
-            jastrow_anti = jnp.sum(_cusp_function(r_anti, 0.5, alpha_anti))
+            # All up-down pairs (no need for triangular indexing; keep 2D so
+            # Forward Laplacian preserves Local2 sparsity until the sum).
+            jastrow_anti = jnp.sum(_cusp_function(r_up_down, 0.5, alpha_anti))
 
         return jastrow_par + jastrow_anti
 

@@ -63,10 +63,8 @@ def handle_slogdet(
             "...ab,k...bc->k...ac", A_inv, J, preferred_element_type=det_dtype
         )
         full_jac = jnp.trace(Ainv_J, axis1=-1, axis2=-2)
-        full_lapl_jvp = jnp.trace(
-            jnp.matmul(A_inv, L, preferred_element_type=det_dtype),
-            axis1=-1,
-            axis2=-2,
+        full_lapl_jvp = jnp.einsum(
+            "...ba,...ab->...", A_inv, L, preferred_element_type=det_dtype
         )
         hess_trace = -jnp.sum(Ainv_J * jnp.swapaxes(Ainv_J, -1, -2), axis=(0, -1, -2))
     logdet_dtype = x.x.real.dtype

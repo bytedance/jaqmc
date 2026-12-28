@@ -193,9 +193,9 @@ def _lapnet_sparse_attention_local1_rule(
     w_a = w[None, ...] * a_tilde
     w_a_na = w_na[None, ...] * a_tilde  # (C, H, N, N)
     w_b = w[None, ...] * b_grad  # (C, H, N, N)
-    w_b_pchi = jnp.transpose(w_b, (3, 0, 1, 2))  # (N_p, C, H, N_i)
-    non_anchor_f = jnp.transpose(not_anchor, (2, 0, 1)).astype(compute_dtype)
-    w_b_na_pchi = w_b_pchi * non_anchor_f[:, None, :, :]
+    w_b_pcih = jnp.transpose(w_b, (3, 0, 2, 1))  # (N_p, C, N_i, H)
+    non_anchor_f = jnp.transpose(not_anchor, (2, 1, 0)).astype(compute_dtype)
+    w_b_na_pcih = w_b_pcih * non_anchor_f[:, None, :, :]
 
     s_wa_na = jnp.sum(w_a_na, axis=-1, keepdims=True)
     grad_i_local = (
@@ -226,30 +226,32 @@ def _lapnet_sparse_attention_local1_rule(
     )
 
     term_ii_a = (2.0 * jac_einsum("chij,icjhd->chid", w_a, v_jac_raw)).sum(axis=0)
-    # Reuse the single cubic value-Jacobian contraction for term IIb.
-    grad_v = jac_einsum("hij,pcjhd->pchid", w, v_jac_raw)
+    # Reuse the single cubic value-Jacobian contraction in (p, c, i, h, d)
+    # layout so values_j needs no trailing 5D transpose.
+    grad_v = jac_einsum("hij,pcjhd->pcihd", w, v_jac_raw)
     v_diag = primal_einsum("pj,pcjhd->pchd", eye, v_jac_raw)
-    term_ii_b = 2.0 * jnp.sum(
-        w_b_pchi[..., None] * (v_diag[:, :, :, None, :] - grad_v), axis=(0, 1)
+    term_ii_b = 2.0 * (
+        primal_einsum("pcih,pchd->hid", w_b_pcih, v_diag)
+        - primal_einsum("pcih,pcihd->hid", w_b_pcih, grad_v)
     )
     term_iii = primal_matmul(w, v_l_h_first)
     values_l = term_i_abc + term_i_d + term_ii_a + term_ii_b + term_iii
 
-    # Step 6: Centered values and reused grad_v form the output Jacobian.
-    v_x_c = jnp.transpose(v_c, (1, 0, 2))
-    grad_j = (
-        w_b_na_pchi[..., None]
-        * (v_x_c[:, None, :, None, :] - v_a_c[None, None, :, :, :])
-        - w_b_pchi[..., None] * y_off[None, None, :, :, :]
-    )
+    # Step 6: Centered values and reused grad_v form the output Jacobian directly
+    # in (tracked_size, n_electrons, num_heads, heads_dim) layout.
+    v_x_c = jnp.transpose(v_c, (1, 0, 2))  # (N_p, H, d)
+    v_a_c_ihd = jnp.transpose(v_a_c, (1, 0, 2))  # (N_i, H, d)
+    y_off_ihd = jnp.transpose(y_off, (1, 0, 2))  # (N_i, H, d)
+    grad_i_cihd = jnp.transpose(grad_i_local, (0, 2, 1, 3))  # (C, N_i, H, d)
     values_j = (
-        eye[:, None, None, :, None] * grad_i_local[None, ...] + grad_j + grad_v
-    ).reshape(tracked_size, num_heads, n_electrons, v_x.shape[-1])
+        grad_v
+        + w_b_na_pcih[..., None]
+        * (v_x_c[:, None, None, :, :] - v_a_c_ihd[None, None, :, :, :])
+        - w_b_pcih[..., None] * y_off_ihd[None, None, :, :, :]
+        + eye[:, None, :, None, None] * grad_i_cihd[None, :, :, :, :]
+    ).reshape(tracked_size, n_electrons, num_heads, v_x.shape[-1])
 
-    values_j = jax.lax.optimization_barrier(values_j)
-    values_l = jax.lax.optimization_barrier(values_l)
     values_x = jnp.transpose(values_x, (1, 0, 2))
-    values_j = jnp.transpose(values_j, (0, 2, 1, 3))
     values_l = jnp.transpose(values_l, (1, 0, 2))
     if values_x.dtype != query.x.dtype:
         return LapTuple(
