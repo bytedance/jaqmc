@@ -507,6 +507,16 @@ def test_lapnet_registration_smoke(x64_mode):
             variant="repeated_dense",
             match_type="repeated[1]_flax_dense_with_bias",
         )
+    for dense_tags in (
+        tag_tree["params"]["backbone_layer"]["input_projection"],
+        layer_tags["qk_projection"],
+    ):
+        assert dense_tags["kernel"] == dense_tags["bias"]
+        assert_tag(
+            dense_tags["kernel"],
+            variant="repeated_dense",
+            match_type="repeated[1]_flax_dense_1d_with_bias",
+        )
 
 
 class CurvatureProbe(nn.Module):
