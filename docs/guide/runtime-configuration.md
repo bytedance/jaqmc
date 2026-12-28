@@ -65,7 +65,10 @@ controls persistent caching. `jax.enable_compilation_cache=false` disables it
 without creating, reading, or writing cache directories. `--dry-run` also
 performs no cache I/O. Missing backend dependencies or storage failures produce
 warnings and leave the workflow running with ordinary JIT compilation. An
-unavailable backend means no cache persistence to that storage.
+unavailable backend means no cache persistence to that storage. In
+multi-process runs, if processes preload different cache files, JaQMC logs a
+warning and disables persistent caching for the scope so every process falls
+back to ordinary JIT compilation.
 
 `JAX_ENABLE_COMPILATION_CACHE` and `JAX_COMPILATION_CACHE_DIR` supply defaults
 unless overridden in YAML or on the CLI. JAX's native `JAX_*` environment
