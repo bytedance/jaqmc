@@ -35,7 +35,7 @@ def get_config():
         # That said, we strongly disencourage mixing the results from calculations
         # with 'spline' and 'linear'. If you choose 'spline', stick with it in
         # all your calculations. Comparing 'spline' result and 'linear' one
-        # is technically not apple-to-apple comparision.
+        # is technically not apple-to-apple comparison.
         'ph_rv_type': 'spline'
       },
   )

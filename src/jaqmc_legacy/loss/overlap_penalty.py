@@ -16,7 +16,7 @@ DEFAULT_OVERLAP_PENALTY_CONFIG = ml_collections.ConfigDict({
     # the keyword 'data', network parameters in the keyword 'params',
     # and the width of mcmc step in 'mcmc_width'.
     'restore_path': {
-      # Local path, seperated by comma if multi paths are provided as
+      # Local path, separated by comma if multi paths are provided as
       # 'file1,file2'
       'local': '',
       # Path to save the downloaded checkpoint. If not provided,
@@ -25,7 +25,7 @@ DEFAULT_OVERLAP_PENALTY_CONFIG = ml_collections.ConfigDict({
       'save_path': '',
     },
     # A string to assign the network name. Different network names are
-    # supposed to be seperated by comma in a consistent order with
+    # supposed to be separated by comma in a consistent order with
     # `restore_path`, such as 'lapnet,lapnet'. If left blank, `lapnet`
     # is set for each network by default.
     'network_name': '',
@@ -282,7 +282,7 @@ def make_overlap_penalty(
                E_{Psi}[Psi_t(R) / Psi(R)],
                Psi_t(R) / Psi(R)),
                ...]
-          Each tuple cooresponds to a target state.
+          Each tuple corresponds to a target state.
     """
 
     def div_in_dist(batch_wf1, batch_wf2, data):
@@ -395,7 +395,7 @@ def make_overlap_penalty(
       params, func_state, key, data
     )
 
-    # (WARNING) We are NOT doing KFAC registeration here and we rely on the
+    # (WARNING) We are NOT doing KFAC registration here and we rely on the
     # VMC part of the loss to do so.
     #
     # import kfac_jax

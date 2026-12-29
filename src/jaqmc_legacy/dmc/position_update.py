@@ -185,7 +185,7 @@ def from_orig_config_wrapper_ebye(
     # clip the original velocity
     # For convenience, we directly use vmapped single_electron_func
     # to clip the velocity, but note that there are some extra
-    # unnecessary caculations.
+    # unnecessary calculations.
     vmapped_func = jax.vmap(single_electron_func)
     key, subkey = jax.random.split(key)
     subkey = jax.random.split(subkey, reshaped_position.shape[0])

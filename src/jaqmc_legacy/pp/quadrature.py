@@ -112,7 +112,7 @@ class Quadrature():
         '''
         /int f(x_1,x_2,x_3) dOmega over the sphere
 
-        :param f: cartisian coords [3,]
+        :param f: cartesian coords [3,]
         :param N:
         :return:[1,]
         '''

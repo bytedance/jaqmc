@@ -340,7 +340,7 @@ def non_local_energy(
                 coord_list.append(jnp.asarray(coord)[None, ...])
         if len(coord_list) == 0:
           coord_list = None
-          logging.warning('The element %s has not been assiged an ECP type', ele)
+          logging.warning('The element %s has not been assigned an ECP type', ele)
         else:
           coord_list = jnp.concatenate(coord_list, axis=0)
         element_coords[ele] = coord_list
@@ -580,7 +580,7 @@ def ecp_energy_optim(
                      el_partition_num = 0,
                      forward_laplacian=True,
                     ) -> EnergyPattern:
-  """Returns the total energy funtion.
+  """Returns the total energy function.
 
   Args:
     f: network parameters.

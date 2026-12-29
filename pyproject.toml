@@ -173,7 +173,7 @@ select = [
 ]
 ignore = [
     "D1",  # Allow missing docstring
-    # False possitive for dataclass
+    # False positive for dataclass
     "eq-without-hash",
     # Suggested to be ignored on Python 3.12
     "reimplemented-starmap",

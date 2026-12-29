@@ -11,7 +11,7 @@ import ml_collections
 from jaqmc_legacy.loss import utils
 
 DEFAULT_SPIN_PENALTY_CONFIG = ml_collections.ConfigDict({
-    # Whether to enbale the spin-penalty term.
+    # Whether to enable the spin-penalty term.
     # If True: Evaluate spin penalty in each step.
     'with_spin': False,
     # plus: Adopt S_+ penalty proposed in the paper arXiv:2406.01222 (2024).
@@ -482,7 +482,7 @@ def make_spin_penalty(
       params, func_state, key, data
     )
 
-    # (WARNING) We are NOT doing KFAC registeration here and we rely on the
+    # (WARNING) We are NOT doing KFAC registration here and we rely on the
     # VMC part of the loss to do so.
     #
     # import kfac_jax
@@ -514,7 +514,7 @@ class Spin:
         self.nspins = nspins
         # Indices of all electrons.
         self.idx_list = jnp.arange(sum(nspins))
-        # Electrons indices splitted by spin-up and -down.
+        # Electrons indices split by spin-up and -down.
         self.idx_in_spin = [jnp.arange(nspins[0]),
                             jnp.arange(nspins[0], sum(nspins))]
 
@@ -666,7 +666,7 @@ class Spin:
         sz = jnp.abs(self.nspins[0] - self.nspins[1]) * 0.5
         prefactor = sz * (sz + 1)
 
-        # idx is choosen as the first index of the spin with less electrons
+        # idx is chosen as the first index of the spin with less electrons
         idx = self.idx_in_spin[self.sz_polar - 1][0]
 
         val_permutation = self.side_permute_wavefn(params, data, idx)

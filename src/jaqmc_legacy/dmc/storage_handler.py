@@ -88,7 +88,7 @@ class StorageHandler(ABC):
 
 class DummyStorageHandler(StorageHandler):
     '''
-    A Dummy implmentation of `RemoteStorageHandler` which does no-op for
+    A Dummy implementation of `RemoteStorageHandler` which does no-op for
     all the methods.
     '''
 

@@ -190,7 +190,7 @@ class CkptMetricManager:
         '''
         Write metric data.
         Save ckpt when approaching a new block. The newly saved data is an
-        unsafe one, then the prevous unsafe data will be promoted as a safe one.
+        unsafe one, then the previous unsafe data will be promoted as a safe one.
         Only the safe data will be save to the local and remote save path.
         '''
 
@@ -294,7 +294,7 @@ class CkptMetricManager:
     def _save_unsafe_and_commit_safe_data(self, step: int, ckpt_data: State):
         '''
         Save ckpt when approaching a new block. The newly saved data is an
-        unsafe one, then the prevous unsafe data will be promoted as a safe one.
+        unsafe one, then the previous unsafe data will be promoted as a safe one.
         Only the safe data will be save to the local and remote save path.
         '''
         old_unsafe_step = self.unsafe_step
@@ -322,7 +322,7 @@ class CkptMetricManager:
         # old_unsafe_step may be None due to retry mechanism in which case
         # the unsafe data are erased.
         # If previously we have unsafe data, then this unsafe data
-        # should be commited and we should be able to upload it to save path.
+        # should be committed and we should be able to upload it to save path.
         if should_upload_safe_data:
             self.safe_step = old_unsafe_step
             self._upload_safe_data(fail_if_not_found=True)
@@ -335,7 +335,7 @@ class CkptMetricManager:
 
     def _make_workspace(self, save_path: str) -> str:
         '''
-        Create a scrach space inside the local save path.
+        Create a scratch space inside the local save path.
         '''
         workspace_local_path = os.path.join(save_path, '__workspace')
         if self.local_storage_handler.exists(workspace_local_path):
@@ -461,7 +461,7 @@ class CkptMetricManager:
         '''
 	Get the paths to remove in the ckpt_clean_up process.
 	We can keep K most recent ckpts (according to the ckpt index) controlled by `keep_latest_data_num`.
-	Then we will remove the paths whose index is divisble by N, controlled by `keep_every_N_steps`.
+	Then we will remove the paths whose index is divisible by N, controlled by `keep_every_N_steps`.
 
 	Args:
 	  all_paths: A list of full paths for all the data to be considered.

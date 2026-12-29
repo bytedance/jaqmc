@@ -86,7 +86,7 @@ class BaseFuncState:
 @chex.dataclass
 class BaseAuxData:
     """
-    Base class for auxillary data returned from the loss function.
+    Base class for auxiliary data returned from the loss function.
     """
     pass
 
@@ -107,5 +107,5 @@ class Loss(Protocol):
       key: JAX PRNG state.
       data: MCMC configuration to evaluate.
     Returns:
-      (loss value, (updated func_state, auxillary data)
+      (loss value, (updated func_state, auxiliary data)
     """

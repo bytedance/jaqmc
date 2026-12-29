@@ -28,7 +28,7 @@ class MetricManager:
         '''
         Args:
             file_name: The name of the metric file
-            schema: The column names of the metric file. We will prepand "step" to it,
+            schema: The column names of the metric file. We will prepend "step" to it,
                     so no need to keep "step" in `schema`.
             local_save_path: The local directory storing the metric file
         '''

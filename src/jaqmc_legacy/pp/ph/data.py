@@ -214,7 +214,7 @@ def gen_hph_info(atoms, hph_elements=None):
 
 def gen_ph_data_Co():
     '''
-    This function generate Pseudo-Hamiltonian corresponding to
+    This function generates Pseudo-Hamiltonian corresponding to
     https://pubs.acs.org/doi/10.1021/acs.jctc.1c00992
     , which only support element Co.
 

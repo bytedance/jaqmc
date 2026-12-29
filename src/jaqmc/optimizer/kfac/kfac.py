@@ -58,7 +58,7 @@ class KFACOptimizer:
 
     However, for complex-valued wavefunctions, the natural gradient descent is deviating
     from stochastic reconfiguration, but KFAC can still be used to approximate
-    stochastic reconfigurations. In stochastic reconfigurations, the parameters updates
+    stochastic reconfigurations. In stochastic reconfigurations, the parameter updates
     follow :math:`\delta \theta \propto \operatorname{Re} [S]^{-1} \operatorname{Re}
     \left[\nabla_\theta \mathcal{L}(\theta)\right]`, where
 
@@ -76,7 +76,7 @@ class KFACOptimizer:
 
     The key difference between the :math:`S` matrix and FIM is the complex conjugate on
     the left. The version of KFAC included in JaQMC accounts for this by patching some
-    internal parts of original `kfac_jax <https://github.com/google-deepmind/kfac-jax>`_.
+    internal parts of the original `kfac_jax <https://github.com/google-deepmind/kfac-jax>`_.
 
     Args:
         learning_rate: Step size (scalar or schedule).
@@ -219,7 +219,7 @@ class KFACOptimizer:
         )
         patch_block_diagonal_curvature(self._preconditioner.estimator)
         # We have to put the scale_by_learning_rate in front of the preconditioner,
-        # because the preconditioner puts Fisher norm constaints according to the
+        # because the preconditioner puts Fisher norm constraints according to the
         # update norm, in assumption that the learning rate is already applied.
         self._tx = optax.chain(
             optax.scale_by_learning_rate(self.learning_rate),

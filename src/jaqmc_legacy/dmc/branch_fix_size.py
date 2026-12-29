@@ -23,7 +23,7 @@ def branch(weight, key, branch_arrays, min_thres=0.3, max_thres=2):
     one potential issue is that we merge two not-so-small-weight walkers and generate
     one large-weight walker whose weight may exceed the `max_thres`. This may
     happen when `max_thres` is too small while `min_thres` is too large (for instance,
-    if we choose the thresholds as (0.8, 1.2)). If our thresholds are reasonble, (`min_thres`
+    if we choose the thresholds as (0.8, 1.2)). If our thresholds are reasonable, (`min_thres`
     0.2~0.4, `max_thres` 1.8 ~ 2.0), then together with assumption that the majority
     of walkers have weight around 1, we should be fine.
 

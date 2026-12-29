@@ -30,7 +30,7 @@ def agg_helper(x, p_agg_func, local_agg_func):
 _agg_mean = partial(agg_helper, p_agg_func=compute_mean, local_agg_func=jnp.mean)
 _agg_sum = partial(agg_helper, p_agg_func=compute_sum, local_agg_func=jnp.sum)
 
-# Idealy we should just do `jnp.average` to avoid overhead here for single-host case.
+# Ideally we should just do `jnp.average` to avoid overhead here for single-host case.
 # However we didn't find a neat way to do such logic branching. Will leave it for future work
 # TODO Do `jnp.average` for single-host case and do `agg_mean` for multiple-host case.
 def agg_mean(x, weights=None):

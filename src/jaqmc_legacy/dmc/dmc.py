@@ -87,7 +87,7 @@ def run(init_position,
                          expected to be jnp arrays of shape (num_atoms, ).
         t_init: The initial step index.
         local_energy_func: An optional function taking in a configuration of electrons
-                           (same as `vmc_wave_func_with_sign`) and outputing the corresponding local energy.
+                           (same as `vmc_wave_func_with_sign`) and outputting the corresponding local energy.
                            Similar to `vmc_wave_func_with_sign`, it should only
                            deal with a single walker.
                            If not given, then use the default implementation
@@ -121,7 +121,7 @@ def run(init_position,
                           If not provided, then no clipping will be done at all.
         energy_outlier_rel_threshold:
             If negative, not effective, otherwise we construct a "acceptance interval" around
-            the current best energy estimator with width equal to the (absoluate) value of
+            the current best energy estimator with width equal to the (absolute) value of
             the energy estimator times this config value. If in the current run, the averaged
             energy is outside such "acceptance interval", then we reject the current iteration
             and rerun it with a different random number.
@@ -225,7 +225,7 @@ def run(init_position,
 
     # If we do fix_size DMC, we don't need to worry about the fluctuation of
     # the number of walkers, in which case we don't need to do padding, assuming
-    # in the begining we can guarantee that the number of walkers can be
+    # in the beginning we can guarantee that the number of walkers can be
     # divided by the number of devices.
     do_padding = not fix_size
     step = make_step(
