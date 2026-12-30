@@ -168,29 +168,38 @@ def _eval_eqn(
     return fn(tuple(invals), params)
 
 
+def _tracked_basis_size(value: ArrayOrLapTuple) -> int | None:
+    if not isinstance(value, LapTuple):
+        return None
+    if isinstance(value.jacobian, jnp.ndarray):
+        return value.jacobian.shape[0]
+    return value.jacobian.input_n_particles * value.jacobian.input_coord_dim
+
+
 def _eval_scan(
     eqn: JaxprEqn,
     invals: Sequence[ArrayOrLapTuple],
 ) -> tuple[ArrayOrLapTuple, ...]:
-    if any(is_sparse_laptuple(value) for value in invals):
-        log_dense_fallback(
-            site="scan",
-            kind="not_implemented",
-            reason="scan interpreter currently operates on dense LapTuple state",
-        )
-        invals = densify_tree(invals)
-
     n_carry = eqn.params["num_carry"]
     n_const = eqn.params["num_consts"]
     in_const = invals[:n_const]
     in_carry = invals[n_const : n_const + n_carry]
     in_inp = invals[n_const + n_carry :]
 
+    if any(is_sparse_laptuple(value) for value in (*in_carry, *in_inp)):
+        log_dense_fallback(
+            site="scan",
+            kind="not_implemented",
+            reason="scan interpreter currently operates on dense LapTuple state",
+        )
+        in_carry = densify_tree(in_carry)
+        in_inp = densify_tree(in_inp)
+
     jacobian_size = next(
         (
-            value.jacobian.shape[0]
+            size
             for value in (*in_const, *in_carry, *in_inp)
-            if isinstance(value, LapTuple) and isinstance(value.jacobian, jnp.ndarray)
+            if (size := _tracked_basis_size(value)) is not None
         ),
         None,
     )

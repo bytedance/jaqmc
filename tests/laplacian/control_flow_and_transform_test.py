@@ -6,7 +6,13 @@
 import jax
 import jax.numpy as jnp
 
-from jaqmc.laplacian import LapTuple, forward_laplacian, make_laplacian_input
+from jaqmc.laplacian import (
+    LapTuple,
+    custom_laplacian,
+    forward_laplacian,
+    is_sparse_laptuple,
+    make_laplacian_input,
+)
 from tests.laplacian.helpers import (
     assert_allclose,
     check_with_brute_force,
@@ -203,6 +209,51 @@ class TestScan:
 
         result = forward_laplacian(fn)(x)
         assert isinstance(result.jacobian, jnp.ndarray)
+
+    def test_scan_preserves_sparse_closed_over_const(self, caplog):
+        """Scan keeps sparse closed-over constants undensified when carry is dense."""
+
+        @custom_laplacian
+        def assert_sparse(value):
+            return value
+
+        @assert_sparse.def_laplacian_rule
+        def assert_sparse_laplacian(value):
+            if not is_sparse_laptuple(value):
+                raise AssertionError(
+                    "closed-over constant was densified before scan body"
+                )
+            return value
+
+        scales = jnp.array([0.3, -0.5, 0.7], dtype=jnp.float32)
+
+        def scanned_fn(x):
+            def body(carry, scale):
+                return carry + jnp.sum(jnp.tanh(assert_sparse(x) * scale)), None
+
+            final, _ = jax.lax.scan(body, 0.0, scales)
+            return final
+
+        def unrolled_fn(x):
+            total = jnp.array(0.0, dtype=jnp.float32)
+            for scale in scales:
+                total = total + jnp.sum(jnp.tanh(x * scale))
+            return total
+
+        x = make_laplacian_input(
+            jnp.arange(6.0, dtype=jnp.float32).reshape(2, 3) / 10.0,
+            sparse_axis=0,
+        )
+        caplog.set_level("WARNING", logger="jaqmc.laplacian.primitives.core")
+        actual = forward_laplacian(scanned_fn)(x)
+        expected = forward_laplacian(unrolled_fn)(x)
+
+        assert not any(
+            "dense-fallback[scan]" in record.getMessage() for record in caplog.records
+        )
+        assert_allclose(actual.x, expected.x)
+        assert_allclose(actual.dense_jacobian, expected.dense_jacobian)
+        assert_allclose(actual.laplacian, expected.laplacian)
 
     def test_scan_keeps_integer_and_boolean_carries_plain(self):
         """Scan leaves non-differentiable carries outside derivative state."""
