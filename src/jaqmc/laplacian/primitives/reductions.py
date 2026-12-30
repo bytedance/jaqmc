@@ -55,10 +55,7 @@ def handle_reduce_sum(args, kwargs):
         kind="unrepresentable",
         reason="reduced owner layout cannot stay sparse",
     )
-    jacobian = jax.lax.reduce_sum_p.bind(
-        x.jacobian.to_dense(),
-        axes=tuple(axis + 1 for axis in axes),
-    )
+    jacobian = x.jacobian.reduce_sum_to_dense(axes)
     return LapTuple(y, jacobian, lapl)
 
 

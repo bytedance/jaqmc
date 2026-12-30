@@ -248,14 +248,13 @@ def _sparse_trace_jac_jac_T_or_H(
         trace = jnp.sum(blocks * rhs_blocks, axis=(0, 1))
         return trace.real if conjugate else trace
     if isinstance(jacobian, Local2Jacobian):
-        first_selector, second_selector = jacobian.owners.selectors(
-            jacobian.input_n_particles,
-            blocks.dtype,
-            len(jacobian.output_shape),
-        )
         block_norms = jnp.sum(blocks * rhs_blocks, axis=1)
         trace = jnp.sum(block_norms, axis=0)
-        same_owner = jnp.sum(first_selector * second_selector, axis=-1) > 0
+        same_owner = owner_ids_equal_mask(
+            jacobian.owners[0],
+            jacobian.owners[1],
+            jacobian.output_shape,
+        )
         cross = 2 * jnp.sum(blocks[0] * rhs_blocks[1], axis=0)
         total = trace + jnp.where(same_owner, cross, 0)
         return total.real if conjugate else total

@@ -14,6 +14,9 @@ from flax.linen.dtypes import promote_dtype
 from jax import numpy as jnp
 from jax.typing import DTypeLike
 
+from jaqmc.laplacian import ArrayOrLapTuple, LapTuple, custom_laplacian
+from jaqmc.laplacian.guards import is_sparse_laptuple
+
 
 def center_keys(key: jnp.ndarray, *, axis: int = -3) -> jnp.ndarray:
     """Subtract a stopped key mean without introducing dense derivatives.
@@ -28,19 +31,62 @@ def center_keys(key: jnp.ndarray, *, axis: int = -3) -> jnp.ndarray:
     return key - key_mean
 
 
+@custom_laplacian
+def _centered_softmax_last(logits: jnp.ndarray) -> jnp.ndarray:
+    softmax_dtype = jnp.promote_types(logits.dtype, jnp.float32)
+    x = logits.astype(softmax_dtype)
+    u = x - jnp.max(jax.lax.stop_gradient(x), axis=-1, keepdims=True)
+    w0 = jax.nn.softmax(jax.lax.stop_gradient(u), axis=-1)
+    safe_u = jnp.where(jnp.isfinite(jax.lax.stop_gradient(u)), u, 0.0)
+    shift = jnp.sum(w0 * safe_u, axis=-1, keepdims=True)
+    return jax.nn.softmax(u - shift, axis=-1)
+
+
+@_centered_softmax_last.def_laplacian_rule
+def _centered_softmax_last_rule(
+    logits: ArrayOrLapTuple,
+) -> jnp.ndarray | LapTuple[jnp.ndarray]:
+    if not isinstance(logits, LapTuple):
+        return _centered_softmax_last(logits)
+    if is_sparse_laptuple(logits):
+        logits = logits.to_dense()
+
+    softmax_dtype = jnp.promote_types(logits.x.dtype, jnp.float32)
+    x = logits.x.astype(softmax_dtype)
+    u = x - jnp.max(jax.lax.stop_gradient(x), axis=-1, keepdims=True)
+    w = jax.nn.softmax(u, axis=-1)
+    jac = logits.jacobian.astype(softmax_dtype)
+    lapl = logits.laplacian.astype(softmax_dtype)
+
+    # For w = softmax(x):
+    #   d_k w_j = w_j * (d_k x_j - sum_m w_m d_k x_m) = w_j * dJ_{k, j}
+    #   lap(w_j) = w_j * ((L_j - <L>_w) + (S_j - <S>_w)), S_j = sum_k dJ_{k, j}^2
+    jac_mean = jnp.sum(w[None, ...] * jac, axis=-1, keepdims=True)
+    d_jac = jac - jac_mean
+    out_jac = w[None, ...] * d_jac
+
+    lapl_mean = jnp.sum(w * lapl, axis=-1, keepdims=True)
+    sq_norm = jnp.sum(d_jac * d_jac, axis=0)
+    sq_norm_mean = jnp.sum(w * sq_norm, axis=-1, keepdims=True)
+    out_lapl = w * ((lapl - lapl_mean) + (sq_norm - sq_norm_mean))
+    return LapTuple(w, out_jac, out_lapl)
+
+
 def centered_softmax(logits: jnp.ndarray, *, axis: int = -1) -> jnp.ndarray:
     """Center logits by their weighted mean before normalization.
+
+    Uses an analytical Forward Laplacian rule along the normalized axis to
+    avoid differentiating through ``exp`` / ``sum`` / ``div`` on dense
+    attention Jacobian tensors.
 
     Returns:
         Softmax weights in at least FP32, preserving FP64 inputs.
     """
-    softmax_dtype = jnp.promote_types(logits.dtype, jnp.float32)
-    x = logits.astype(softmax_dtype)
-    u = x - jnp.max(jax.lax.stop_gradient(x), axis=axis, keepdims=True)
-    w0 = jax.nn.softmax(jax.lax.stop_gradient(u), axis=axis)
-    safe_u = jnp.where(jnp.isfinite(jax.lax.stop_gradient(u)), u, 0.0)
-    shift = jnp.sum(w0 * safe_u, axis=axis, keepdims=True)
-    return jax.nn.softmax(u - shift, axis=axis)
+    norm_axis = axis % logits.ndim
+    if norm_axis == logits.ndim - 1:
+        return _centered_softmax_last(logits)
+    moved = jnp.moveaxis(logits, norm_axis, -1)
+    return jnp.moveaxis(_centered_softmax_last(moved), -1, norm_axis)
 
 
 def stable_dot_product_attention(

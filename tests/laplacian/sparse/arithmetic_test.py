@@ -512,3 +512,115 @@ def test_constant_owner_multiply(lhs_owner, rhs_owner, expected_jacobian, caplog
     actual = forward_laplacian(operator.mul)(lhs, rhs)
     assert isinstance(actual.jacobian, expected_jacobian)
     check_with_brute_force(operator.mul, lhs, rhs, actual_result=actual)
+
+
+@pytest.mark.parametrize(
+    (
+        "role",
+        "dense_shape",
+        "sparse_shape",
+        "swap",
+        "dtype",
+        "input_shape",
+        "input_owner_axis",
+    ),
+    (
+        pytest.param(
+            OwnerRole(0, np.array([0, 2, 1], dtype=np.int32)),
+            (3, 4),
+            (3, 4),
+            False,
+            jnp.float32,
+            (3, 2),
+            0,
+            id="unique_owners_dense_lhs",
+        ),
+        pytest.param(
+            OwnerRole(0, np.array([0, 2, 0], dtype=np.int32)),
+            (3, 4),
+            (3, 4),
+            True,
+            jnp.float32,
+            (3, 2),
+            0,
+            id="duplicate_owners_sparse_lhs",
+        ),
+        pytest.param(
+            OwnerRole(None, np.array([1], dtype=np.int32)),
+            (3, 4),
+            (1, 4),
+            False,
+            jnp.float32,
+            (3, 2),
+            0,
+            id="constant_owner_broadcast",
+        ),
+        pytest.param(
+            OwnerRole(1, np.array([2, 0, 1], dtype=np.int32)),
+            (2, 3, 2),
+            (1, 3, 2),
+            False,
+            jnp.complex64,
+            (3, 2),
+            0,
+            id="non_leading_owner_axis_complex",
+        ),
+        pytest.param(
+            OwnerRole(0, np.array([2, 0, 1], dtype=np.int32)),
+            (3, 4),
+            (3, 4),
+            False,
+            jnp.float32,
+            (2, 3, 2),
+            1,
+            id="nonzero_input_owner_axis",
+        ),
+        pytest.param(
+            OwnerRole(0, np.array([], dtype=np.int32)),
+            (0, 4),
+            (0, 4),
+            False,
+            jnp.float32,
+            (3, 2),
+            0,
+            id="empty_owner_axis",
+        ),
+    ),
+)
+def test_dense_local1_multiply(
+    role,
+    dense_shape,
+    sparse_shape,
+    swap,
+    dtype,
+    input_shape,
+    input_owner_axis,
+):
+    """Dense x Local1 multiplication matches brute-force dense derivatives."""
+    rng = np.random.default_rng(7)
+    n_basis = int(np.prod(input_shape))
+    coord_dim = n_basis // input_shape[input_owner_axis]
+
+    def _rand(shape):
+        if jnp.issubdtype(dtype, jnp.complexfloating):
+            return jnp.asarray(
+                rng.normal(size=shape) + 1j * rng.normal(size=shape), dtype=dtype
+            )
+        return jnp.asarray(rng.normal(size=shape), dtype=dtype)
+
+    dense = LapTuple(
+        _rand(dense_shape),
+        _rand((n_basis, *dense_shape)),
+        _rand(dense_shape),
+    )
+    sparse = make_local1_input(
+        _rand(sparse_shape),
+        blocks=_rand((1, coord_dim, *sparse_shape)),
+        owners=OwnerRoles(role),
+        input_shape=input_shape,
+        input_owner_axis=input_owner_axis,
+    )
+    lhs, rhs = (sparse, dense) if swap else (dense, sparse)
+    actual = forward_laplacian(operator.mul)(lhs, rhs)
+    assert isinstance(actual.jacobian, jnp.ndarray)
+    check_with_brute_force(operator.mul, lhs, rhs, actual_result=actual)

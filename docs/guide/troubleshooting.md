@@ -134,7 +134,7 @@ width; see <project:#checkpoint-state-inheritance>).
 
 See <project:sampling.md> for the sampler parameters and adaptation behavior.
 
-## Configuration and Runtime Errors
+## Configuration and Runtime Issues
 
 ### Config Typo or Unused Config Keys
 
@@ -280,6 +280,29 @@ the total number of JAX devices across all processes (for example, `4096` or
 saved walker count overrides `workflow.batch_size` (see
 <project:#checkpoint-state-inheritance>), so
 run on a device count that divides the checkpoint's walker count.
+
+(slow-gpu-jit-compilation)=
+### Slow GPU JIT Compilation
+
+**Symptom:** cold JIT compilation on GPU stalls for several minutes before the
+first training or evaluation step runs.
+
+**Fix:** on JAX `0.8.1` and newer (earlier JAX releases reject unknown XLA
+flags), disable XLA's experimental GPU fusion autotuner via `XLA_FLAGS`:
+
+```bash
+XLA_FLAGS="--xla_gpu_experimental_enable_fusion_autotuner=false" jaqmc ...
+```
+
+If `XLA_FLAGS` is already set in the environment, append the flag to the
+existing value rather than replacing it.
+
+Disabling fusion autotuning can add roughly 1% steady-state step-time overhead
+on smaller systems, so use it for large systems where cold compilation is slow
+and omit it on smaller runs or long jobs where that step-time overhead matters.
+
+[Persistent compilation cache](#persistent-compilation-cache) avoids repeating
+cold compilation across restarts, though it does not speed up the first compile.
 
 ## Custom Component Errors
 

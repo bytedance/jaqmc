@@ -382,44 +382,99 @@ class _SparseJacobianBase:
             owners=self.owners if owners is None else owners,
         )
 
-    def _blocks_by_output(self) -> jnp.ndarray:
-        """Return block payload with shape ``(*output_shape, input_coord_dim)``."""
-        return jnp.moveaxis(self.blocks, 1, -1)
+    def _leading_selector(self, role: OwnerRole) -> jnp.ndarray:
+        """Return a leading-owner one-hot selector ``(N_p, 1, *factorized)``."""
+        return jnp.reshape(
+            jax.nn.one_hot(
+                jnp.asarray(role.values),
+                self.input_n_particles,
+                dtype=self.blocks.dtype,
+                axis=0,
+            ),
+            (
+                self.input_n_particles,
+                1,
+                *role.factorized_shape(len(self.output_shape)),
+            ),
+        )
 
-    def _owner_rows_to_dense_basis(self, owner_rows: jnp.ndarray) -> jnp.ndarray:
-        """Convert owner-row contributions to the public dense Jacobian layout.
-
-        ``owner_rows`` has shape ``(*output_shape, input_n_particles,
-        input_coord_dim)``. It stores one accumulated derivative row for every
-        owner along ``input_owner_axis``. Dense materialization unflattens
-        ``input_coord_dim`` into the non-owner input axes, restores the original
-        ``input_shape`` axis order, then flattens those input axes into the
-        standard leading derivative basis.
+    def _leading_owner_to_dense_basis(
+        self,
+        dense: jnp.ndarray,
+        output_shape: tuple[int, ...],
+    ) -> jnp.ndarray:
+        """Convert ``(N_p, C, *output_shape)`` to ``(n, *output_shape)``.
 
         Returns:
-            Dense Jacobian data with global derivative axis
-            ``(n, *output_shape)``.
+            A dense Jacobian with the standard leading derivative basis.
         """
-        output_ndim = len(self.output_shape)
-        owner_rows = owner_rows.reshape(
-            *self.output_shape,
+        dense = dense.reshape(
             self.input_n_particles,
             *self.input_coord_shape,
+            *output_shape,
         )
-        input_axis_order: list[int] = []
-        next_coord_axis = output_ndim + 1
-        for axis in range(len(self.input_shape)):
-            if axis == self.input_owner_axis:
-                input_axis_order.append(output_ndim)
-                continue
-            input_axis_order.append(next_coord_axis)
-            next_coord_axis += 1
-        dense_input_axes = (*input_axis_order, *range(output_ndim))
-        owner_rows = jnp.transpose(owner_rows, dense_input_axes)
-        return owner_rows.reshape(
+        dense = jnp.moveaxis(dense, 0, self.input_owner_axis)
+        return dense.reshape(
             int(np.prod(self.input_shape, dtype=int)),
-            *self.output_shape,
+            *output_shape,
         )
+
+    def reduce_sum_to_dense(self, axes: tuple[int, ...]) -> jnp.ndarray:
+        """Reduce ``axes`` and expand to the dense ``(n, *reduced_shape)`` basis.
+
+        Performs the sum over ``axes`` before scattering each sparse slot into
+        the dense owner axis so unreduced dense Jacobians are never materialized
+        and XLA does not emit a broadcasted ``one_hot`` reduction fusion.
+
+        Args:
+            axes: Output axes to sum over.
+
+        Returns:
+            A dense Jacobian with the standard leading derivative basis.
+        """
+        reduced = set(canonical_axes(axes, len(self.output_shape)))
+        reduced_output_shape = tuple(
+            size for axis, size in enumerate(self.output_shape) if axis not in reduced
+        )
+        dense = jnp.zeros_like(
+            self.blocks,
+            shape=(
+                self.input_n_particles,
+                self.input_coord_dim,
+                *reduced_output_shape,
+            ),
+        )
+        for slot, role in enumerate(self.owners):
+            if role.values.size == 0:
+                continue
+            slot_blocks = self.blocks[slot]
+            non_owner_axes = tuple(
+                axis + 1 for axis in sorted(reduced) if axis != role.axis
+            )
+            if non_owner_axes:
+                slot_blocks = jax.lax.reduce_sum_p.bind(
+                    slot_blocks, axes=non_owner_axes
+                )
+            if role.axis is None:
+                dense = dense.at[int(role.values[0])].add(
+                    slot_blocks, unique_indices=True
+                )
+                continue
+            owner_axis = role.axis - sum(1 for axis in reduced if axis < role.axis)
+            slot_moved = jnp.moveaxis(slot_blocks, owner_axis + 1, 0)
+            idx = jnp.asarray(role.values, dtype=jnp.int32)
+            if role.axis in reduced:
+                unique = len(np.unique(role.values)) == role.values.size
+                dense = dense.at[idx].add(slot_moved, unique_indices=unique)
+            else:
+                out_axis = owner_axis + SPARSE_PREFIX_RANK
+                dense_moved = jnp.moveaxis(dense, out_axis, 1)
+                pos = jnp.arange(role.values.size, dtype=jnp.int32)
+                dense_moved = dense_moved.at[idx, pos].add(
+                    slot_moved, unique_indices=True
+                )
+                dense = jnp.moveaxis(dense_moved, 1, out_axis)
+        return self._leading_owner_to_dense_basis(dense, reduced_output_shape)
 
 
 @partial(
@@ -452,14 +507,9 @@ class Local1Jacobian(_SparseJacobianBase):
         Returns:
             A dense Jacobian with the standard leading derivative basis.
         """
-        (selector,) = self.owners.selectors(
-            self.input_n_particles,
-            self.blocks.dtype,
-            len(self.output_shape),
-        )
-        blocks_by_output = self._blocks_by_output()
-        owner_rows = selector[..., :, None] * blocks_by_output[..., None, :]
-        return self._owner_rows_to_dense_basis(owner_rows)
+        selector = self._leading_selector(self.owners[0])
+        dense = selector * self.blocks[0][None, ...]
+        return self._leading_owner_to_dense_basis(dense, self.output_shape)
 
 
 @partial(
@@ -484,18 +534,13 @@ class Local2Jacobian(_SparseJacobianBase):
         Returns:
             A dense Jacobian with the standard leading derivative basis.
         """
-        first_selector, second_selector = self.owners.selectors(
-            self.input_n_particles,
-            self.blocks.dtype,
-            len(self.output_shape),
+        first_selector = self._leading_selector(self.owners[0])
+        second_selector = self._leading_selector(self.owners[1])
+        dense = (
+            first_selector * self.blocks[0][None, ...]
+            + second_selector * self.blocks[1][None, ...]
         )
-        first_blocks = jnp.moveaxis(self.blocks[0], 0, -1)
-        second_blocks = jnp.moveaxis(self.blocks[1], 0, -1)
-        owner_rows = (
-            first_selector[..., :, None] * first_blocks[..., None, :]
-            + second_selector[..., :, None] * second_blocks[..., None, :]
-        )
-        return self._owner_rows_to_dense_basis(owner_rows)
+        return self._leading_owner_to_dense_basis(dense, self.output_shape)
 
 
 type SparseJacobian = Local1Jacobian | Local2Jacobian
