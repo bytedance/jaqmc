@@ -23,6 +23,8 @@ def _flax_dense(
     x: kfac_jax.utils.Array,
     params: Sequence[kfac_jax.utils.Array],
     axes: int,
+    *,
+    reshape_bias: bool = True,
 ) -> kfac_jax.utils.Array:
     """Example of a dense layer function.
 
@@ -46,8 +48,10 @@ def _flax_dense(
             w = w.astype(x.dtype)
             b = b.astype(x.dtype)
             y = jax.lax.dot_general(x, w, (dimensions_in, ((), ())))
-            # This reshape is required to match flax dense layer
-            return y + b.reshape((1, *b.shape))
+            if reshape_bias:
+                # Flax inserts a leading-1 reshape when calling nn.Dense on 2D+ inputs.
+                b = b.reshape((1, *b.shape))
+            return y + b
         case [w]:
             w = w.astype(x.dtype)
             return jax.lax.dot_general(x, w, (dimensions_in, ((), ())))
@@ -60,6 +64,8 @@ def _make_flax_dense_pattern(
     num_repeated_axes: int,
     num_in_dims: int,
     num_out_dims: int,
+    *,
+    reshape_bias: bool = True,
 ) -> kfac_jax.tag_graph_matcher.GraphPattern:
     """Returns a pattern for a dense or repeated dense layer."""
     batch_dim = (2,)
@@ -71,7 +77,10 @@ def _make_flax_dense_pattern(
     weight_shape = in_dims + out_dims
     p_shapes = [weight_shape, out_dims] if with_bias else [weight_shape]
 
-    name = "flax_dense_with_bias" if with_bias else "flax_dense_no_bias"
+    if with_bias:
+        name = "flax_dense_with_bias" if reshape_bias else "flax_dense_1d_with_bias"
+    else:
+        name = "flax_dense_no_bias"
 
     if num_repeated_axes > 0:
         name = f"repeated[{num_repeated_axes}]_{name}"
@@ -82,7 +91,9 @@ def _make_flax_dense_pattern(
     return kfac_jax.tag_graph_matcher.GraphPattern(
         name=name,
         tag_primitive=kfac_jax.layers_and_loss_tags.layer_tag,
-        compute_func=functools.partial(_flax_dense, axes=num_in_dims),
+        compute_func=functools.partial(
+            _flax_dense, axes=num_in_dims, reshape_bias=reshape_bias
+        ),
         parameters_extractor_func=functools.partial(
             kfac_jax.tag_graph_matcher._dense_parameter_extractor, variant=variant
         ),
@@ -231,9 +242,27 @@ def _make_flax_vmapped_normalization_pattern(
 def make_graph_patterns():
     return (
         *tuple(
-            _make_scalar_scale_pattern(x_ndim, has_scale, has_shift)
-            for x_ndim in (0, 1, 2)
-            for has_scale, has_shift in [(True, True), (True, False), (False, True)]
+            _make_flax_dense_pattern(
+                with_bias=True,
+                num_repeated_axes=repeat,
+                num_in_dims=n_ins,
+                num_out_dims=n_outs,
+                reshape_bias=reshape_bias,
+            )
+            for reshape_bias, repeat, n_ins, n_outs in itertools.product(
+                (True, False), range(4), range(1, 3), range(1, 3)
+            )
+        ),
+        *tuple(
+            _make_flax_dense_pattern(
+                with_bias=False,
+                num_repeated_axes=repeat,
+                num_in_dims=n_ins,
+                num_out_dims=n_outs,
+            )
+            for repeat, n_ins, n_outs in itertools.product(
+                range(4), range(1, 3), range(1, 3)
+            )
         ),
         *tuple(
             _make_flax_vmapped_normalization_pattern(
@@ -245,15 +274,9 @@ def make_graph_patterns():
             )
         ),
         *tuple(
-            _make_flax_dense_pattern(
-                with_bias=with_bias,
-                num_repeated_axes=repeat,
-                num_in_dims=n_ins,
-                num_out_dims=n_outs,
-            )
-            for with_bias, repeat, n_ins, n_outs in itertools.product(
-                (True, False), range(4), range(1, 3), range(1, 3)
-            )
+            _make_scalar_scale_pattern(x_ndim, has_scale, has_shift)
+            for x_ndim in (0, 1, 2)
+            for has_scale, has_shift in [(True, True), (True, False), (False, True)]
         ),
         *kfac_jax.tag_graph_matcher.DEFAULT_GRAPH_PATTERNS,
     )
