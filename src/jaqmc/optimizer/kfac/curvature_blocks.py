@@ -97,7 +97,8 @@ class RepeatedDenseBlock(kfac_jax.DenseTwoKroneckerFactored):
     def fixed_scale(self) -> kfac_jax.utils.Numeric:
         """Returns a fixed scalar pre-factor of the curvature (e.g. constant)."""
         (x_shape,) = self.inputs_shapes
-        return float(kfac_jax.utils.product(x_shape) // (x_shape[0] * x_shape[-1]))
+        w_dim_in, _ = self.weight_dimension_split
+        return float(prod(x_shape[1:-w_dim_in]))
 
     def update_curvature_matrix_estimate(  # type: ignore[override]
         self,
