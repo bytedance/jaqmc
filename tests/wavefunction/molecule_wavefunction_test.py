@@ -519,7 +519,9 @@ class TestCuspCondition:
         Returns:
             Mean radial derivative averaged over random directions.
         """
-        directions = self.sample_unit_sphere(key, n_samples)
+        # Pair antipodal directions so the smooth orbital gradient cancels identically.
+        half_dirs = self.sample_unit_sphere(key, n_samples // 2)
+        directions = jnp.concatenate([half_dirs, -half_dirs], axis=0)
         i, j = electron_indices
 
         @jax.jit
@@ -638,7 +640,7 @@ class TestCuspCondition:
 
         n_samples = 1000
         center = jnp.array([2.0, 0.0, 0.0])  # away from nucleus
-        test_distance = 0.01
+        test_distance = 1e-3
 
         if sum(nspins) == 2:
             data_maker = self._make_two_electron_data_maker(test_distance, center)

@@ -29,14 +29,16 @@ class SimpleData(Data):
     positions: jnp.ndarray
 
 
-def two_electron_molecule_data() -> MoleculeData:
+def two_electron_molecule_data(
+    dtype: jax.typing.DTypeLike = jnp.float64,
+) -> MoleculeData:
     return MoleculeData(
         electrons=jnp.array(
             [[0.7, -0.2, 0.3], [-0.4, 0.5, -0.6]],
-            dtype=jnp.float32,
+            dtype=dtype,
         ),
-        atoms=jnp.array([[0.0, 0.0, 0.0]], dtype=jnp.float32),
-        charges=jnp.array([2.0], dtype=jnp.float32),
+        atoms=jnp.array([[0.0, 0.0, 0.0]], dtype=dtype),
+        charges=jnp.array([2.0], dtype=dtype),
     )
 
 
@@ -281,6 +283,7 @@ def _eval_kinetic(
     return stats["energy:kinetic"]
 
 
+@pytest.mark.requires_x64
 @pytest.mark.parametrize("orbitals_spin_split", [False, True])
 def test_forward_laplacian_ferminet_wavefunction_matches_dense_and_scan(
     orbitals_spin_split,
@@ -289,7 +292,7 @@ def test_forward_laplacian_ferminet_wavefunction_matches_dense_and_scan(
     pytest.importorskip("jax", minversion="0.7.1")
 
     key = jax.random.key(123)
-    data = two_electron_molecule_data()
+    data = two_electron_molecule_data(dtype=jnp.float64)
     wf = FermiNetWavefunction(
         nspins=(1, 1),
         ndets=2,
@@ -297,7 +300,7 @@ def test_forward_laplacian_ferminet_wavefunction_matches_dense_and_scan(
         hidden_dims_double=[4, 4],
         orbitals_spin_split=orbitals_spin_split,
     )
-    params = wf.init_params(data, key)
+    params = jax.tree.map(lambda a: a.astype(jnp.float64), wf.init_params(data, key))
 
     ke_scan = _eval_kinetic(
         EuclideanKinetic(
@@ -332,14 +335,16 @@ def test_forward_laplacian_ferminet_wavefunction_matches_dense_and_scan(
         key,
     )
 
+    assert ke_sparse.dtype == jnp.float64
     assert jnp.isfinite(ke_sparse)
-    assert np.isclose(ke_sparse, ke_scan, rtol=2e-5, atol=2e-5), (
+    assert np.isclose(ke_sparse, ke_scan, rtol=1e-10, atol=1e-10), (
         f"orbitals_spin_split={orbitals_spin_split}: "
         f"scan={ke_scan}, forward_laplacian={ke_sparse}"
     )
-    assert jnp.allclose(ke_sparse, ke_dense, rtol=2e-5, atol=2e-5)
+    assert jnp.allclose(ke_sparse, ke_dense, rtol=1e-10, atol=1e-10)
 
 
+@pytest.mark.requires_x64
 @pytest.mark.parametrize("orbitals_spin_split", [False, True])
 def test_forward_laplacian_psiformer_wavefunction_matches_dense_and_scan(
     orbitals_spin_split,
@@ -348,7 +353,7 @@ def test_forward_laplacian_psiformer_wavefunction_matches_dense_and_scan(
     pytest.importorskip("jax", minversion="0.7.1")
 
     key = jax.random.key(321)
-    data = two_electron_molecule_data()
+    data = two_electron_molecule_data(dtype=jnp.float64)
     wf = PsiformerWavefunction(
         nspins=(1, 1),
         ndets=2,
@@ -358,7 +363,7 @@ def test_forward_laplacian_psiformer_wavefunction_matches_dense_and_scan(
         mlp_hidden_dims=[8],
         orbitals_spin_split=orbitals_spin_split,
     )
-    params = wf.init_params(data, key)
+    params = jax.tree.map(lambda a: a.astype(jnp.float64), wf.init_params(data, key))
 
     ke_scan = _eval_kinetic(
         EuclideanKinetic(
@@ -393,20 +398,22 @@ def test_forward_laplacian_psiformer_wavefunction_matches_dense_and_scan(
         key,
     )
 
+    assert ke_sparse.dtype == jnp.float64
     assert jnp.isfinite(ke_sparse)
-    assert np.isclose(ke_sparse, ke_scan, rtol=2e-5, atol=2e-5), (
+    assert np.isclose(ke_sparse, ke_scan, rtol=1e-10, atol=1e-10), (
         f"orbitals_spin_split={orbitals_spin_split}: "
         f"scan={ke_scan}, forward_laplacian={ke_sparse}"
     )
-    assert jnp.allclose(ke_sparse, ke_dense, rtol=2e-5, atol=2e-5)
+    assert jnp.allclose(ke_sparse, ke_dense, rtol=1e-10, atol=1e-10)
 
 
+@pytest.mark.requires_x64
 def test_forward_laplacian_lapnet_wavefunction_matches_dense_and_scan():
     """Compare sparse Forward Laplacian kinetic against dense and scan on LapNet."""
     pytest.importorskip("jax", minversion="0.7.1")
 
     key = jax.random.key(321)
-    data = two_electron_molecule_data()
+    data = two_electron_molecule_data(dtype=jnp.float64)
     wf = LapNetWavefunction(
         nspins=(1, 1),
         ndets=2,
@@ -415,7 +422,7 @@ def test_forward_laplacian_lapnet_wavefunction_matches_dense_and_scan():
         heads_dim=8,
         num_local_updates=1,
     )
-    params = wf.init_params(data, key)
+    params = jax.tree.map(lambda a: a.astype(jnp.float64), wf.init_params(data, key))
 
     ke_scan = _eval_kinetic(
         EuclideanKinetic(
@@ -450,11 +457,12 @@ def test_forward_laplacian_lapnet_wavefunction_matches_dense_and_scan():
         key,
     )
 
+    assert ke_sparse.dtype == jnp.float64
     assert jnp.isfinite(ke_sparse)
-    assert np.isclose(ke_sparse, ke_scan, rtol=2e-5, atol=2e-5), (
+    assert np.isclose(ke_sparse, ke_scan, rtol=1e-10, atol=1e-10), (
         f"scan={ke_scan}, forward_laplacian={ke_sparse}"
     )
-    assert jnp.allclose(ke_sparse, ke_dense, rtol=2e-5, atol=2e-5)
+    assert jnp.allclose(ke_sparse, ke_dense, rtol=1e-10, atol=1e-10)
 
 
 def test_forward_laplacian_vs_scan_molecule_workflow(tmp_path):
