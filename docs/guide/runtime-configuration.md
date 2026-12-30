@@ -30,6 +30,7 @@ drop to reduced-precision TensorFloat-32 (TF32).
    :prefix: jax
 ```
 
+(persistent-compilation-cache)=
 ### Persistent compilation cache
 
 JaQMC persists JAX compilation artifacts in `<workflow.save_path>/jit_cache`
@@ -79,6 +80,10 @@ required to persist an executable. JaQMC defaults
 cross-run executable reuse. Explicit environment settings are respected,
 although enabling XLA caches can prevent persistent executable cache hits
 across runs.
+
+For slow first-time GPU JIT compilation on large systems, see
+[Slow GPU JIT Compilation](#slow-gpu-jit-compilation) for an `XLA_FLAGS`
+workaround.
 
 (distributed-runtime)=
 ## Distributed runtime (`distributed.*`)

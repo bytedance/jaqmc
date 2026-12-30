@@ -20,6 +20,7 @@ from jaqmc.laplacian import (
 )
 from jaqmc.laplacian.precision import ContractionMode, jacobian_contraction_scope
 from jaqmc.wavefunction.backbone._attention import (
+    centered_softmax,
     stable_dot_product_attention,
 )
 from jaqmc.wavefunction.backbone.lapnet import lapnet_sparse_attention
@@ -365,3 +366,41 @@ def test_attention_precision_passthrough(precision: jax.lax.PrecisionLike) -> No
         and "precision = [DEFAULT, DEFAULT]" in line
     ]
     assert bool(default_dots) == (precision is jax.lax.Precision.DEFAULT)
+
+
+@pytest.mark.requires_x64
+@pytest.mark.parametrize(
+    ("axis", "sparse_axis"),
+    [(-1, None), (-1, 0), (1, None)],
+)
+def test_centered_softmax_custom_laplacian_oracle_and_vjp(
+    axis: int, sparse_axis: int | None
+) -> None:
+    x = jax.random.normal(jax.random.key(303), (3, 4), dtype=jnp.float64)
+    w = jax.random.normal(jax.random.key(304), (4, 5), dtype=jnp.float64)
+
+    def fn(coords: jnp.ndarray, weights: jnp.ndarray) -> jnp.ndarray:
+        logits = jnp.sin(coords) @ weights
+        return centered_softmax(logits, axis=axis)
+
+    ref = brute_force_oracle(lambda y: fn(y, w), x)
+    actual = jax.jit(
+        lambda y: forward_laplacian(lambda z: fn(z, w))(
+            make_laplacian_input(y, sparse_axis=sparse_axis)
+        )
+    )(x)
+    _compare(actual, ref, 1e-11)
+
+    def loss_custom(weights: jnp.ndarray) -> jnp.ndarray:
+        res = forward_laplacian(lambda z: fn(z, weights))(
+            make_laplacian_input(x, sparse_axis=sparse_axis)
+        )
+        return jnp.sum(res.x**2 + res.laplacian)
+
+    def loss_oracle(weights: jnp.ndarray) -> jnp.ndarray:
+        res = brute_force_oracle(lambda z: fn(z, weights), x)
+        return jnp.sum(res.x**2 + res.laplacian)
+
+    grad_custom = jax.grad(loss_custom)(w)
+    grad_oracle = jax.grad(loss_oracle)(w)
+    np.testing.assert_allclose(grad_custom, grad_oracle, rtol=1e-10, atol=1e-10)

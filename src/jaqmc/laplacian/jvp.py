@@ -58,7 +58,18 @@ def dense_elementwise_jvp(
         )
 
     jac = complex_vjp(fwd, laplace_args.x[0])(jnp.ones_like(y))[0]
-    grad_y = jac * laplace_args.jacobian[0]
+    in_jac = laplace_args.jacobian[0]
+    # Flatten 2D primal axes (e.g., MLP tanh) so XLA sees a 2D broadcast
+    # multiply instead of a 3D one, avoiding a basis-minor layout assignment
+    # and round-trip transpose fusion. Higher-rank primals (e.g., 3D attention
+    # softmax exp) are left unflattened so XLA keeps them fused with adjacent
+    # 5D Jacobian ops instead of materializing an extra full Jacobian tensor.
+    if jac.ndim == 2 and in_jac.shape[1:] == jac.shape:
+        grad_y = (jac.reshape((1, -1)) * in_jac.reshape((in_jac.shape[0], -1))).reshape(
+            in_jac.shape
+        )
+    else:
+        grad_y = jac * in_jac
     lapl_y = jac * laplace_args.laplacian[0]
     return y, grad_y, lapl_y
 

@@ -30,6 +30,7 @@ from jaqmc.laplacian.guards import (
 )
 from jaqmc.laplacian.jvp import dense_jvp
 from jaqmc.laplacian.sparse import (
+    SPARSE_PREFIX_RANK,
     Local1Jacobian,
     Local2Jacobian,
     OwnerRole,
@@ -383,6 +384,60 @@ def _mul_local2_local2(
     )
 
 
+def _dense_local1_cross_trace(
+    dense_jac: jnp.ndarray,
+    sparse_jac: Local1Jacobian,
+) -> jnp.ndarray:
+    """Contract a dense Jacobian with a ``Local1Jacobian`` over owner coordinates.
+
+    Returns:
+        The per-element inner product ``sum_i dense_jac[i] * sparse_jac[i]``.
+    """
+    out_shape = sparse_jac.output_shape
+    role = sparse_jac.owners[0]
+    if role.values.size == 0:
+        return jnp.zeros(
+            out_shape,
+            dtype=jnp.result_type(dense_jac.dtype, sparse_jac.blocks.dtype),
+        )
+    d_jac = dense_jac.reshape(*sparse_jac.input_shape, *out_shape)
+    d_jac = jnp.moveaxis(d_jac, sparse_jac.input_owner_axis, 0)
+    d_jac = d_jac.reshape(
+        sparse_jac.input_n_particles,
+        sparse_jac.input_coord_dim,
+        *out_shape,
+    )
+    if role.axis is None:
+        d_owner = d_jac[int(role.values[0])]
+    else:
+        idx = jnp.asarray(role.values, dtype=jnp.int32)
+        pos = jnp.arange(role.values.size, dtype=jnp.int32)
+        d_moved = jnp.moveaxis(d_jac, role.axis + SPARSE_PREFIX_RANK, 1)
+        d_owner = jnp.moveaxis(d_moved[idx, pos], 0, role.axis + 1)
+    return jnp.sum(d_owner * sparse_jac.blocks[0], axis=0)
+
+
+def _mul_dense_local1(
+    dense: LapTuple[jnp.ndarray],
+    sparse: LapTuple[Local1Jacobian],
+) -> LapTuple[jnp.ndarray]:
+    """Multiply a dense LapTuple and a ``Local1Jacobian`` without full cross-trace.
+
+    Returns:
+        Dense ``LapTuple`` for ``dense * sparse``.
+    """
+    out_shape = jnp.broadcast_shapes(dense.x.shape, sparse.x.shape)
+    dense_x = jnp.broadcast_to(dense.x, out_shape)
+    dense_jac = broadcast_dense_jacobian(dense.jacobian, out_shape)
+    dense_lapl = jnp.broadcast_to(dense.laplacian, out_shape)
+    sparse = broadcast_sparse_laptuple(sparse, out_shape)
+    y = dense_x * sparse.x
+    grad_y = dense_x * sparse.jacobian.to_dense() + sparse.x * dense_jac
+    cross_trace = _dense_local1_cross_trace(dense_jac, sparse.jacobian)
+    lapl_y = sparse.x * dense_lapl + dense_x * sparse.laplacian + 2 * cross_trace
+    return LapTuple(y, grad_y, lapl_y)
+
+
 def handle_mul(args, kwargs):
     dense_handler = wrap_multiplication(jax.lax.mul)
     lhs, rhs = args
@@ -391,6 +446,10 @@ def handle_mul(args, kwargs):
     if not lhs_sparse and not rhs_sparse:
         return dense_handler(args, kwargs)
     if any(is_dense_laptuple(arg) for arg in args):
+        if is_dense_laptuple(lhs) and is_local1_laptuple(rhs):
+            return _mul_dense_local1(lhs, rhs)
+        if is_local1_laptuple(lhs) and is_dense_laptuple(rhs):
+            return _mul_dense_local1(rhs, lhs)
         return fallback_dense(
             dense_handler,
             args,
@@ -537,15 +596,14 @@ def handle_div(args, kwargs):
 
     numerator = jnp.broadcast_to(x_val, out_shape)
     denominator = jnp.broadcast_to(y_val, out_shape)
-    denominator_jac = broadcast_dense_jacobian(dense_args.jacobian[-1], out_shape)
-    hessian = (
-        2
-        * numerator
-        / denominator**3
-        * jnp.sum(denominator_jac * denominator_jac, axis=0)
+    raw_denom_jac = dense_args.jacobian[-1]
+    denom_jac_sq = jnp.broadcast_to(
+        jnp.sum(raw_denom_jac * raw_denom_jac, axis=0), out_shape
     )
+    hessian = 2 * numerator / denominator**3 * denom_jac_sq
     if len(dense_args) == 2:
         lhs_jac = broadcast_dense_jacobian(dense_args.jacobian[0], out_shape)
+        denominator_jac = broadcast_dense_jacobian(raw_denom_jac, out_shape)
         hessian -= 2 / denominator**2 * jnp.sum(lhs_jac * denominator_jac, axis=0)
 
     return pack_laptuple(y, grad_y, tree_add(lapl_y, hessian))
